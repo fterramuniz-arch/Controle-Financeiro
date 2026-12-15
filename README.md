@@ -1,0 +1,43 @@
+# Lastro
+
+Controle financeiro pessoal. App de computador feito em Python + Flet + SQLite.
+
+## Como abrir
+
+1. Dê dois cliques em **Abrir Lastro.bat**.
+2. Na primeira vez ele prepara tudo sozinho (1 a 2 minutos) e baixa a parte visual do Flet.
+3. Se o app não abrir, use **Lastro - modo diagnostico.bat**: ele mostra o erro numa tela preta.
+
+## Onde ficam os seus dados
+
+Num arquivo só, fora desta pasta: `%LOCALAPPDATA%\Lastro\lastro.db`.
+Atualizar ou apagar esta pasta **não apaga** os seus dados.
+O caminho exato aparece em Configurações › Sobre.
+
+## Para quem programa
+
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt pytest
+python -m lastro        # abre o app
+python -m pytest        # roda os testes
+```
+
+- Dinheiro sempre em centavos inteiros (`lastro/dinheiro.py`).
+- Mudanças no banco entram como migração nova em `lastro/banco.py` (nunca editar as antigas).
+- Regras de negócio ficam fora das telas (`lastro/contas.py`, `lastro/categorias.py`); telas em `lastro/ui/`.
+
+## Andamento
+
+| Passo | O que é | Situação |
+|---|---|---|
+| 1 | Instalar Python e Flet | pronto |
+| 2 | Esqueleto: janela, menu, tema claro/escuro | pronto |
+| 3 | Banco de dados | pronto |
+| 4 | Contas e Categorias | pronto |
+| 5 | Lançamentos, transferências, conferência e Orçamento | a fazer |
+| 6 | Cartões, Pessoas e importação de faturas | a fazer |
+| 7 | Investimentos | a fazer |
+| 8 | Dívidas e Patrimônio | a fazer |
+| 9 | Painel completo e Análise | a fazer |
