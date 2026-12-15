@@ -16,7 +16,10 @@ from lastro.ui import tema as t
 from lastro.ui.tela_categorias import TelaCategorias
 from lastro.ui.tela_configuracoes import TelaConfiguracoes
 from lastro.ui.tela_contas import TelaContas
+from lastro.ui import formularios
 from lastro.ui.tela_em_construcao import TelaEmConstrucao
+from lastro.ui.tela_lancamentos import TelaLancamentos
+from lastro.ui.tela_orcamento import TelaOrcamento
 from lastro.ui.tela_painel import TelaPainel
 
 PASTA_ASSETS = Path(__file__).resolve().parent.parent / "assets"
@@ -38,9 +41,7 @@ MENU = [
 
 EM_CONSTRUCAO = {
     "analise": (9, "A Análise vai conversar com você sobre o mês: veredito, ritmo de gastos, alertas e elogios."),
-    "lancamentos": (5, "Aqui você vai lançar despesas e receitas, efetivar contas e ver o mês dia a dia."),
     "cartoes": (6, "Faturas, compras parceladas, quem comprou o quê e o extrato de cada pessoa."),
-    "orcamento": (5, "Limites por categoria com barras verde, amarela e vermelha."),
     "investimentos": (7, "Seus empréstimos com juros: carteira, agenda do mês, juros contratados e recebidos."),
     "dividas": (8, "Financiamentos, consórcio e dívidas de família, com a evolução de cada uma."),
     "patrimonio": (8, "Tudo o que você tem menos tudo o que deve, com a foto do 1º e do último dia do mês."),
@@ -120,7 +121,7 @@ class App:
                         ft.Text("Novo lançamento", color="#ffffff", weight=ft.FontWeight.W_700)],
                        alignment=ft.MainAxisAlignment.CENTER, spacing=8),
                 height=50, border_radius=999, bgcolor=t.AZUL, ink=True,
-                on_click=lambda e: t.aviso(self.page, "Os lançamentos chegam no passo 5 da construção."),
+                on_click=lambda e: formularios.abrir_menu_novo(self),
                 shadow=ft.BoxShadow(blur_radius=22, spread_radius=-4, color=t.alfa(t.AZUL, 0.6),
                                     offset=ft.Offset(0, 8)),
                 margin=ft.Margin.only(bottom=18)),
@@ -204,6 +205,10 @@ class App:
             return TelaContas(self)
         if self.tela == "categorias":
             return TelaCategorias(self)
+        if self.tela == "lancamentos":
+            return TelaLancamentos(self)
+        if self.tela == "orcamento":
+            return TelaOrcamento(self)
         if self.tela == "configuracoes":
             return TelaConfiguracoes(self)
         nome = next(m[1] for m in MENU if m[0] == self.tela)
@@ -215,6 +220,23 @@ class App:
         self.montar()
 
 
+def _erros_sem_derrubar_o_app() -> None:
+    """Um erro num botão não pode fechar o app: registra no log e mostra um aviso."""
+    from flet.messaging import session as sessao
+
+    def erro(self, mensagem: str) -> None:
+        logging.error("erro numa ação: %s", mensagem)
+        try:
+            t.aviso(self.page, "Algo deu errado nessa ação. Se continuar, abra o modo diagnóstico e mande o print.",
+                    erro=True)
+        except Exception:  # se nem o aviso funcionar, segue o comportamento padrão do Flet
+            sessao.Session._erro_original(self, mensagem)
+
+    if not hasattr(sessao.Session, "_erro_original"):
+        sessao.Session._erro_original = sessao.Session.error
+        sessao.Session.error = erro
+
+
 def _configurar_log() -> None:
     logging.basicConfig(filename=pasta_dados() / "lastro.log", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
@@ -223,5 +245,6 @@ def _configurar_log() -> None:
 
 def iniciar(**kw) -> None:
     _configurar_log()
+    _erros_sem_derrubar_o_app()
     logging.info("Lastro %s iniciando", VERSAO)
     ft.run(App, assets_dir=str(PASTA_ASSETS), **kw)

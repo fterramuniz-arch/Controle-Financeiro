@@ -111,3 +111,60 @@ def desarquivar(con: sqlite3.Connection, cat_id: int) -> None:
             con.execute("UPDATE categorias SET arquivada = 0 WHERE id = ?", (c.pai_id,))
         else:
             con.execute("UPDATE categorias SET arquivada = 0 WHERE pai_id = ?", (cat_id,))
+
+
+def juntar(con: sqlite3.Connection, origem_id: int, destino_id: int) -> None:
+    """Move tudo da categoria origem para a destino e arquiva a origem."""
+    if origem_id == destino_id:
+        raise ValueError("Escolha duas categorias diferentes.")
+    o, d = obter(con, origem_id), obter(con, destino_id)
+    if o.do_sistema:
+        raise ValueError("Categorias do sistema não podem ser juntadas.")
+    if o.tipo != d.tipo:
+        raise ValueError("Só dá para juntar categorias do mesmo tipo.")
+    with con:
+        for tabela in ("lancamentos", "regras"):
+            con.execute(f"UPDATE {tabela} SET categoria_id = ? WHERE categoria_id = ?", (destino_id, origem_id))
+        con.execute("UPDATE regras_categoria SET categoria_id = ? WHERE categoria_id = ?", (destino_id, origem_id))
+        con.execute("DELETE FROM orcamento_limites WHERE categoria_id = ?", (origem_id,))
+        # subcategorias da origem passam para a destino (se a destino for principal)
+        if d.pai_id is None:
+            con.execute("UPDATE categorias SET pai_id = ? WHERE pai_id = ?", (destino_id, origem_id))
+        con.execute("UPDATE categorias SET arquivada = 1 WHERE id = ?", (origem_id,))
+
+
+def nome_completo(con: sqlite3.Connection, cat_id: int | None) -> str:
+    if not cat_id:
+        return "Sem categoria"
+    c = obter(con, cat_id)
+    return f"{obter(con, c.pai_id).nome} › {c.nome}" if c.pai_id else c.nome
+
+
+def opcoes(con: sqlite3.Connection, tipo: str) -> list[tuple[int, str]]:
+    """Lista para escolher: principais e subcategorias ("Moradia › Energia")."""
+    saida = []
+    for c in arvore(con, tipo):
+        saida.append((c.id, c.nome))
+        saida += [(f.id, f"{c.nome} › {f.nome}") for f in c.filhas]
+    return saida
+
+
+# ---------------------------------------------------------------- regras por palavra
+
+def regras_palavra(con: sqlite3.Connection) -> list[tuple[int, str, int]]:
+    return [(r["id"], r["palavra"], r["categoria_id"])
+            for r in con.execute("SELECT * FROM regras_categoria ORDER BY palavra")]
+
+
+def salvar_regra_palavra(con: sqlite3.Connection, palavra: str, categoria_id: int) -> None:
+    p = palavra.strip()
+    if len(p) < 2:
+        raise ValueError("A palavra precisa ter pelo menos 2 letras.")
+    with con:
+        con.execute("INSERT INTO regras_categoria (palavra, categoria_id) VALUES (?, ?) "
+                    "ON CONFLICT(palavra) DO UPDATE SET categoria_id = excluded.categoria_id", (p, categoria_id))
+
+
+def excluir_regra_palavra(con: sqlite3.Connection, regra_id: int) -> None:
+    with con:
+        con.execute("DELETE FROM regras_categoria WHERE id = ?", (regra_id,))

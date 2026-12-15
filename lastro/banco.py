@@ -43,6 +43,95 @@ MIGRACOES: list[str] = [
     );
     CREATE INDEX idx_categorias_pai ON categorias(pai_id);
     """,
+    # 2: lançamentos, repetições, transferências, conferências, orçamento
+    """
+    CREATE TABLE regras (
+        id INTEGER PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('despesa', 'receita')),
+        descricao TEXT NOT NULL,
+        valor INTEGER NOT NULL,
+        dia INTEGER NOT NULL CHECK (dia BETWEEN 1 AND 31),
+        categoria_id INTEGER REFERENCES categorias(id),
+        conta_id INTEGER REFERENCES contas(id),
+        mes_inicio TEXT NOT NULL,
+        mes_fim TEXT,
+        estimar INTEGER NOT NULL DEFAULT 0,
+        obs TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE lancamentos (
+        id INTEGER PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('despesa', 'receita')),
+        descricao TEXT NOT NULL,
+        valor INTEGER NOT NULL CHECK (valor >= 0),
+        data TEXT NOT NULL,
+        efetivado INTEGER NOT NULL DEFAULT 0,
+        conta_id INTEGER REFERENCES contas(id),
+        categoria_id INTEGER REFERENCES categorias(id),
+        obs TEXT NOT NULL DEFAULT '',
+        fora_balanco INTEGER NOT NULL DEFAULT 0,
+        regra_id INTEGER REFERENCES regras(id),
+        regra_mes TEXT,
+        ignorado INTEGER NOT NULL DEFAULT 0,
+        grupo TEXT,
+        parcela INTEGER,
+        parcelas INTEGER,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        alterado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    CREATE INDEX idx_lanc_data ON lancamentos(data);
+    CREATE INDEX idx_lanc_conta ON lancamentos(conta_id);
+    CREATE INDEX idx_lanc_regra ON lancamentos(regra_id, regra_mes);
+    CREATE INDEX idx_lanc_grupo ON lancamentos(grupo);
+
+    CREATE TABLE transferencias (
+        id INTEGER PRIMARY KEY,
+        de_conta_id INTEGER NOT NULL REFERENCES contas(id),
+        para_conta_id INTEGER NOT NULL REFERENCES contas(id),
+        valor INTEGER NOT NULL CHECK (valor > 0),
+        data TEXT NOT NULL,
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE conferencias (
+        id INTEGER PRIMARY KEY,
+        conta_id INTEGER NOT NULL REFERENCES contas(id),
+        data TEXT NOT NULL,
+        saldo_banco INTEGER NOT NULL,
+        diferenca INTEGER NOT NULL,
+        lancamento_id INTEGER REFERENCES lancamentos(id) ON DELETE SET NULL,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE historico (
+        id INTEGER PRIMARY KEY,
+        lancamento_id INTEGER,
+        quando TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        acao TEXT NOT NULL,
+        detalhe TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE regras_categoria (
+        id INTEGER PRIMARY KEY,
+        palavra TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        categoria_id INTEGER NOT NULL REFERENCES categorias(id)
+    );
+
+    CREATE TABLE orcamento_limites (
+        id INTEGER PRIMARY KEY,
+        categoria_id INTEGER NOT NULL REFERENCES categorias(id),
+        mes_inicio TEXT NOT NULL,
+        valor INTEGER NOT NULL,
+        so_este_mes INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (categoria_id, mes_inicio, so_este_mes)
+    );
+
+    CREATE TABLE orcamento_acumula (
+        categoria_id INTEGER PRIMARY KEY REFERENCES categorias(id),
+        acumula INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 ]
 
 

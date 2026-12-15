@@ -3,6 +3,7 @@
 import flet as ft
 
 from lastro import categorias as cat
+from lastro import lancamentos as lanc
 from lastro.ui import tema as t
 
 ICONES = [
@@ -74,7 +75,87 @@ class TelaCategorias:
                     ft.Row([self.pilula_categoria(c) for c in sistema], wrap=True, spacing=8, run_spacing=8),
                 ], spacing=14)) if sistema else ft.Container(),
             ], spacing=20)
-        return ft.Column([topo, abas, corpo], spacing=20)
+        extras: list[ft.Control] = []
+        n_sem = lanc.sem_categoria(app.con)
+        if n_sem:
+            extras.append(ft.Container(ft.Row([
+                ft.Icon(ft.Icons.LABEL_OFF_ROUNDED, color=t.AMARELO),
+                ft.Text(f"{n_sem} lançamento(s) sem categoria.", color=p.texto, weight=ft.FontWeight.W_600, expand=True),
+                ft.TextButton("Revisar em Lançamentos", on_click=lambda e: app.ir("lancamentos")),
+            ], spacing=10), bgcolor=t.alfa(t.AMARELO, 0.14), border_radius=999,
+                padding=ft.Padding.symmetric(horizontal=18, vertical=6)))
+        if not cls.ver_arquivadas:
+            extras_fim = [self.card_regras()]
+        else:
+            extras_fim = []
+        return ft.Column([topo, abas] + extras + [corpo] + extras_fim, spacing=20)
+
+    def card_regras(self) -> ft.Control:
+        app, p = self.app, self.app.p
+        regras = cat.regras_palavra(app.con)
+        nomes = dict(cat.opcoes(app.con, "despesa") + cat.opcoes(app.con, "receita"))
+        palavra = t.campo(p, "Se a descrição tiver…", "", "Ex.: UBER", width=220)
+        destino = ft.Dropdown(label="…use a categoria", width=280, border_radius=16, filled=True, fill_color=p.suave,
+                              border_color=ft.Colors.TRANSPARENT, menu_height=360, enable_filter=True, editable=True,
+                              options=[ft.DropdownOption(key=str(k), text=v) for k, v in nomes.items()])
+
+        def adicionar(e):
+            try:
+                if not destino.value:
+                    raise ValueError("Escolha a categoria.")
+                cat.salvar_regra_palavra(app.con, palavra.value or "", int(destino.value))
+            except ValueError as ex:
+                t.aviso(app.page, str(ex), erro=True)
+                return
+            app.recarregar()
+            t.aviso(app.page, "Regra criada. Vale nos lançamentos e na importação de faturas.")
+
+        def remover(rid):
+            cat.excluir_regra_palavra(app.con, rid)
+            app.recarregar()
+
+        pilulas = [ft.Container(ft.Row([
+            ft.Text(f"\"{pal}\"", weight=ft.FontWeight.W_700, color=p.texto, size=13),
+            ft.Icon(ft.Icons.ARROW_FORWARD_ROUNDED, size=14, color=p.texto_2),
+            ft.Text(nomes.get(cid, "?"), color=p.texto, size=13),
+            ft.IconButton(ft.Icons.CLOSE_ROUNDED, icon_size=14, icon_color=p.texto_2,
+                          on_click=lambda e, rid=rid: remover(rid))], spacing=4, tight=True),
+            bgcolor=p.suave, border_radius=999, padding=ft.Padding.only(left=14, right=2))
+            for rid, pal, cid in regras]
+        return t.card(p, ft.Column([
+            t.titulo_card(p, "AUTO_FIX_HIGH_ROUNDED", "#a855f7", "Regras automáticas"),
+            ft.Text("Quando a descrição tiver a palavra, o app já escolhe a categoria.", color=p.texto_2, size=13),
+            ft.Row([palavra, destino, t.botao_primario("Adicionar", adicionar)], spacing=10, wrap=True),
+            ft.Row(pilulas, wrap=True, spacing=8, run_spacing=8) if pilulas else ft.Container(),
+        ], spacing=12))
+
+    def abrir_juntar(self, origem: cat.Categoria) -> None:
+        app, p = self.app, self.app.p
+        destinos = [(k, v) for k, v in cat.opcoes(app.con, origem.tipo) if k != origem.id
+                    and k not in {f.id for f in origem.filhas}]
+        destino = ft.Dropdown(label="Juntar dentro de", border_radius=16, filled=True, fill_color=p.suave,
+                              border_color=ft.Colors.TRANSPARENT, menu_height=360, enable_filter=True, editable=True,
+                              options=[ft.DropdownOption(key=str(k), text=v) for k, v in destinos])
+
+        def juntar(e):
+            if not destino.value:
+                return
+            try:
+                cat.juntar(app.con, origem.id, int(destino.value))
+            except ValueError as ex:
+                t.aviso(app.page, str(ex), erro=True)
+                return
+            app.page.pop_dialog()
+            app.recarregar()
+            t.aviso(app.page, f"\"{origem.nome}\" foi juntada. Os lançamentos passaram para a nova categoria.")
+
+        app.page.show_dialog(t.dialogo(p, f"Juntar \"{origem.nome}\"", ft.Column([
+            ft.Text("Todos os lançamentos, repetições e regras vão para a categoria escolhida. "
+                    f"\"{origem.nome}\" vai para Arquivadas.", color=p.texto_2, size=13),
+            destino], spacing=12, tight=True, horizontal_alignment=ft.CrossAxisAlignment.STRETCH), [
+            ft.TextButton("Cancelar", on_click=lambda e: app.page.pop_dialog()),
+            t.botao_primario("Juntar", juntar, "MERGE_ROUNDED"),
+        ], largura=480))
 
     def trocar(self, tipo: str, arquivadas: bool) -> None:
         TelaCategorias.tipo = tipo
@@ -97,6 +178,8 @@ class TelaCategorias:
                                     on_click=lambda e: self.abrir_formulario(pai=c)),
                    ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
                                     on_click=lambda e: self.abrir_formulario(c)),
+                   ft.PopupMenuItem(content=ft.Text("Juntar com outra"), icon=ft.Icons.MERGE_ROUNDED,
+                                    on_click=lambda e: self.abrir_juntar(c)),
                    ft.PopupMenuItem(content=ft.Text("Arquivar"), icon=ft.Icons.ARCHIVE_ROUNDED,
                                     on_click=lambda e: self.arquivar(c))])
         subs = [self.pilula_categoria(f) for f in c.filhas]

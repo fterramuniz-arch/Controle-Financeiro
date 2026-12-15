@@ -36,7 +36,7 @@ python -m pytest        # roda os testes
 | 2 | Esqueleto: janela, menu, tema claro/escuro | pronto |
 | 3 | Banco de dados | pronto |
 | 4 | Contas e Categorias | pronto |
-| 5 | Lançamentos, transferências, conferência e Orçamento | a fazer |
+| 5 | Lançamentos, transferências, conferência e Orçamento | pronto |
 | 6 | Cartões, Pessoas e importação de faturas | a fazer |
 | 7 | Investimentos | a fazer |
 | 8 | Dívidas e Patrimônio | a fazer |

@@ -103,11 +103,11 @@ def botao_secundario(p: Paleta, texto: str, ao_clicar, nome_icone: str | None = 
 
 
 def campo(p: Paleta, rotulo: str, valor: str = "", dica: str = "", **kw) -> ft.TextField:
-    return ft.TextField(
-        label=rotulo, value=valor, hint_text=dica, border_radius=16, filled=True, fill_color=p.suave,
-        border_color=ft.Colors.TRANSPARENT, focused_border_color=AZUL, focused_border_width=2,
-        text_size=14, color=p.texto, label_style=ft.TextStyle(color=p.texto_2), **kw,
-    )
+    opcoes = dict(border_radius=16, filled=True, fill_color=p.suave, border_color=ft.Colors.TRANSPARENT,
+                  focused_border_color=AZUL, focused_border_width=2, text_size=14, color=p.texto,
+                  label_style=ft.TextStyle(color=p.texto_2))
+    opcoes.update(kw)
+    return ft.TextField(label=rotulo, value=valor, hint_text=dica, **opcoes)
 
 
 def seletor_cor(p: Paleta, atual: str, ao_mudar) -> ft.Row:

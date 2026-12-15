@@ -56,3 +56,38 @@ def saudacao(hora: int | None = None) -> str:
     if h < 18:
         return "Boa tarde"
     return "Boa noite"
+
+
+def mes_de(iso: str) -> str:
+    """"2026-12-15" -> "2026-12"."""
+    return iso[:7]
+
+
+def mes_atual() -> str:
+    return date.today().isoformat()[:7]
+
+
+def somar_meses(mes: str, n: int) -> str:
+    a, m = int(mes[:4]), int(mes[5:7])
+    total = a * 12 + (m - 1) + n
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def data_no_mes(mes: str, dia: int) -> str:
+    """Dia do mês, ajustado para o último dia se o mês for mais curto (31 -> 30, 28...)."""
+    import calendar
+    a, m = int(mes[:4]), int(mes[5:7])
+    return date(a, m, min(dia, calendar.monthrange(a, m)[1])).isoformat()
+
+
+def ultimo_dia(mes: str) -> str:
+    return data_no_mes(mes, 31)
+
+
+def mes_extenso(mes: str) -> str:
+    return f"{MESES[int(mes[5:7]) - 1].capitalize()} {mes[:4]}"
+
+
+def dia_curto(iso: str) -> str:
+    d = datetime.strptime(iso[:10], "%Y-%m-%d").date()
+    return f"{DIAS[d.weekday()][:3]}, {d.day:02d}/{d.month:02d}"
