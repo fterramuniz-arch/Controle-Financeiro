@@ -194,7 +194,7 @@ class App:
         return ft.Container(
             expand=True,
             content=ft.Column([self.cabecalho(), conteudo], spacing=22, scroll=ft.ScrollMode.AUTO, expand=True),
-            padding=ft.Padding.only(top=6, right=28),
+            padding=ft.Padding.only(top=6, right=6),
         )
 
     def criar_tela(self):
