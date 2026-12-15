@@ -19,7 +19,7 @@ class TelaConfiguracoes:
                 ft.Column([t.selo_icone(nome_icone, t.AZUL, 40, 14, solido=ativo),
                            ft.Text(rotulo, weight=ft.FontWeight.W_700, color=p.texto),
                            ft.Text(explicacao, size=12, color=p.texto_2)], spacing=6),
-                width=200, padding=16, border_radius=22, bgcolor=p.suave,
+                width=200, height=150, padding=16, border_radius=22, bgcolor=p.suave,
                 border=ft.Border.all(2, t.AZUL if ativo else ft.Colors.TRANSPARENT),
                 on_click=lambda e: app.mudar_tema(modo), ink=True)
 

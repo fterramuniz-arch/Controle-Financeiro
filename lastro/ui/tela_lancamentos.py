@@ -106,7 +106,20 @@ class TelaLancamentos:
                        f"{tot.a_efetivar} item(ns) a efetivar", {"situacao": "aberto"}),
         ], spacing=16)
 
-        partes: list[ft.Control] = [topo, totais, self.barra_filtros(cats)]
+        filtros, busca = self.barra_filtros(cats)
+        # a barra de seleção fica na mesma linha da busca: aparecer ou sumir não empurra a lista
+        sel = [i for i in itens + (lanc.atrasados_anteriores(con, cls.mes) if cls.mes == mes_atual() else [])
+               if self._chave(i) in cls.selecionados]
+        barra_sel = ft.Container(ft.Row([
+            ft.Text(f"{len(sel)} selecionado(s) · {brl(sum(i.sinal for i in sel), True)}",
+                    color="#ffffff", weight=ft.FontWeight.W_700),
+            ft.TextButton("Limpar", on_click=lambda e: self.limpar_selecao(), style=ft.ButtonStyle(color="#ffffff")),
+            t.botao_primario("Efetivar selecionados", lambda e: self.efetivar_lote(sel), "DONE_ALL_ROUNDED",
+                             cor=t.VERDE),
+        ], spacing=14, tight=True), bgcolor=t.AZUL_MARINHO, border_radius=999,
+            padding=ft.Padding.only(left=22, right=6, top=4, bottom=4), visible=bool(sel))
+        linha_busca = ft.Row([busca, barra_sel], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, height=52)
+        partes: list[ft.Control] = [topo, totais, filtros, linha_busca]
 
         if cls.mes == mes_atual():
             atrasados = lanc.atrasados_anteriores(con, cls.mes)
@@ -114,18 +127,6 @@ class TelaLancamentos:
                 partes.append(t.card(p, ft.Column(
                     [t.titulo_card(p, "WARNING_ROUNDED", t.VERMELHO, f"Ficaram de meses anteriores ({len(atrasados)})")]
                     + [self.linha(i, cats, nomes_contas) for i in atrasados], spacing=4)))
-
-        if cls.selecionados:
-            sel = [i for i in itens if self._chave(i) in cls.selecionados]
-            partes.append(ft.Container(ft.Row([
-                ft.Text(f"{len(sel)} selecionado(s) · {brl(sum(i.sinal for i in sel), True)}",
-                        color="#ffffff", weight=ft.FontWeight.W_700),
-                ft.Row([ft.TextButton("Limpar", on_click=lambda e: self.limpar_selecao(),
-                                      style=ft.ButtonStyle(color="#ffffff")),
-                        t.botao_primario("Efetivar selecionados", lambda e: self.efetivar_lote(sel), "DONE_ALL_ROUNDED",
-                                         cor=t.VERDE)], spacing=8),
-            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN), bgcolor=t.AZUL_MARINHO, border_radius=999,
-                padding=ft.Padding.symmetric(horizontal=22, vertical=8)))
 
         visiveis = self._filtrar(itens)
         transfs = [] if cls.tipo in ("despesa", "receita") or cls.situacao in ("aberto", "atrasado") \
@@ -147,7 +148,7 @@ class TelaLancamentos:
                                   t.botao_primario("Lançar despesa", lambda e: f.abrir_lancamento(app, "despesa"))))
         for d in sorted(dias):
             lista = dias[d]
-            soma = sum(i.sinal for i in lista if isinstance(i, lanc.Item))
+            soma = sum(i.sinal for i in lista if isinstance(i, lanc.Item) and not i.fora_balanco)
             partes.append(t.card(p, ft.Column([
                 ft.Row([ft.Text(dia_curto(d), weight=ft.FontWeight.W_800, color=p.texto, size=14.5),
                         ft.Text(brl(soma, True) if soma else "", color=p.texto_2, size=13,
@@ -157,7 +158,7 @@ class TelaLancamentos:
                 padding=ft.Padding.symmetric(horizontal=18, vertical=14)))
         return ft.Column(partes, spacing=16)
 
-    def barra_filtros(self, cats) -> ft.Control:
+    def barra_filtros(self, cats) -> tuple[ft.Control, ft.Control]:
         app, p, cls = self.app, self.app.p, TelaLancamentos
 
         def grupo(opcoes, atual, chave):
@@ -190,8 +191,8 @@ class TelaLancamentos:
                    ("transferencias", "Transferências")], cls.tipo, "tipo"),
             grupo([("todas", "Todas"), ("aberto", "A efetivar"), ("efetivado", "Efetivados"),
                    ("atrasado", "Atrasados")], cls.situacao, "situacao"),
-            categoria, conta, busca,
-        ], spacing=10, wrap=True, run_spacing=10)
+            categoria, conta,
+        ], spacing=10, wrap=True, run_spacing=10), busca
 
     @staticmethod
     def _chave(i: lanc.Item):
@@ -229,8 +230,8 @@ class TelaLancamentos:
         botao = ft.Container(
             ft.Text("Efetivar" if i.tipo == "despesa" else "Receber", size=12.5, weight=ft.FontWeight.W_700,
                     color=t.VERDE),
-            border=ft.Border.all(1.5, t.VERDE), border_radius=999, ink=True,
-            padding=ft.Padding.symmetric(horizontal=14, vertical=6),
+            border=ft.Border.all(1.5, t.VERDE), border_radius=999, ink=True, width=84,
+            alignment=ft.Alignment.CENTER, padding=ft.Padding.symmetric(vertical=6),
             on_click=lambda e: f.abrir_efetivar(self.app, i), visible=not i.efetivado)
         sub = nome_cat + (f"  ·  {nomes_contas[i.conta_id]}" if i.conta_id in nomes_contas else "")
         if i.data[:7] != TelaLancamentos.mes:
@@ -260,7 +261,7 @@ class TelaLancamentos:
                                        + (f"  ·  {x.obs}" if x.obs else ""), size=12, color=p.texto_2)],
                               spacing=1)], spacing=10, expand=True),
             ft.Row([ft.Text(brl(x.valor), weight=ft.FontWeight.W_800, size=15, color=p.texto),
-                    ft.Container(width=196),
+                    ft.Container(width=202),  # mesmo espaço da situação + botão, para alinhar o valor
                     ft.PopupMenuButton(icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2, items=[
                         ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
                                          on_click=lambda e: f.abrir_transferencia(self.app, transf=x)),

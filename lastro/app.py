@@ -91,7 +91,11 @@ class App:
     # ----- navegação -----
     def ir(self, chave: str) -> None:
         self.tela = chave
+        self._rolagem = 0.0
         self.montar()
+
+    def _guardar_rolagem(self, e) -> None:
+        self._rolagem = e.pixels or 0.0
 
     def montar(self) -> None:
         p = self.p
@@ -106,6 +110,9 @@ class App:
                            vertical_alignment=ft.CrossAxisAlignment.STRETCH, expand=True),
         ))
         self.page.update()
+        # ao redesenhar a mesma tela (ex.: depois de salvar), volta para onde a pessoa estava
+        if getattr(self, "_rolagem", 0) > 0 and getattr(self, "_coluna", None) is not None:
+            self.page.run_task(self._coluna.scroll_to, offset=self._rolagem, duration=0)
 
     def menu_lateral(self) -> ft.Container:
         p = self.p
@@ -192,11 +199,11 @@ class App:
             conteudo = t.vazio(p, "ERROR_OUTLINE_ROUNDED", "Algo deu errado nesta tela",
                                "Tire um print desta mensagem e mande para o Claude.\n\n"
                                + traceback.format_exc(limit=3))
-        return ft.Container(
-            expand=True,
-            content=ft.Column([self.cabecalho(), conteudo], spacing=22, scroll=ft.ScrollMode.AUTO, expand=True),
-            padding=ft.Padding.only(top=6, right=6),
-        )
+        # o espaço no fim deixa o último card respirar quando a lista é longa
+        self._coluna = ft.Column([self.cabecalho(), conteudo, ft.Container(height=12)], spacing=22,
+                                 scroll=ft.ScrollMode.AUTO, expand=True,
+                                 on_scroll=self._guardar_rolagem, scroll_interval=50)
+        return ft.Container(expand=True, content=self._coluna, padding=ft.Padding.only(top=6, right=6))
 
     def criar_tela(self):
         if self.tela == "painel":

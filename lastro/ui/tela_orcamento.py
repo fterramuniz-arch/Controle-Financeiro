@@ -57,9 +57,11 @@ class TelaOrcamento:
                                        t.pilula("passou", t.VERMELHO, tamanho=11)], spacing=6))]
                 + [self.linha(l) for l in com_limite], spacing=6)))
         else:
-            partes.append(t.vazio(p, "TRACK_CHANGES_ROUNDED", "Nenhum limite definido",
-                                  "Clique em \"Definir\" numa categoria abaixo. O app sugere um valor pela média "
-                                  "dos últimos 3 meses."))
+            vazio = t.vazio(p, "TRACK_CHANGES_ROUNDED", "Nenhum limite definido",
+                            "Clique em \"Definir\" numa categoria abaixo. O app sugere um valor pela média "
+                            "dos últimos 3 meses.")
+            vazio.expand = True
+            partes.append(ft.Row([vazio]))
         partes.append(t.card(p, ft.Column(
             [t.titulo_card(p, "ADD_CHART_ROUNDED", "#64748b", "Sem limite neste mês")]
             + [self.linha(l) for l in sem_limite], spacing=6)))

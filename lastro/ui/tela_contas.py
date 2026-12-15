@@ -145,14 +145,16 @@ class TelaContas:
     def abrir_formulario(self, c: contas.Conta | None = None) -> None:
         app, p = self.app, self.app.p
         nova = c is None
-        c = c or contas.Conta(None, "", "corrente", "", t.AZUL, 0, hoje_iso())
+        usadas = {x.cor for x in contas.listar(app.con, incluir_inativas=True)}
+        livre = next((x for x in t.CORES_ESCOLHA if x not in usadas), t.AZUL)
+        c = c or contas.Conta(None, "", "corrente", "", livre, 0, hoje_iso())
         cor = {"valor": c.cor}
         nome = t.campo(p, "Nome da conta", c.nome, "Ex.: Conta corrente", autofocus=True)
         tipo = ft.Dropdown(label="Tipo", value=c.tipo, border_radius=16, filled=True, fill_color=p.suave,
                            border_color=ft.Colors.TRANSPARENT, expand=True,
                            options=[ft.DropdownOption(key=k, text=v) for k, v in contas.TIPOS.items()])
         banco = t.campo(p, "Banco", c.banco, "Ex.: Banco X", expand=True)
-        saldo = t.campo(p, "Saldo no início desse dia (R$)", para_texto_campo(c.saldo_inicial) if not nova else "",
+        saldo = t.campo(p, "Saldo inicial (R$)", para_texto_campo(c.saldo_inicial) if not nova else "",
                         "0,00", expand=True, prefix=ft.Text("R$ "))
         data = t.campo(p, "Data do saldo", br(c.data_saldo_inicial), "dd/mm/aaaa", expand=True)
         disponivel = ft.Switch(value=c.no_disponivel, active_color=t.AZUL)

@@ -216,17 +216,18 @@ def extrato(con: sqlite3.Connection, conta_id: int, mes: str | None = None) -> l
     c = obter(con, conta_id)
     nomes = {x.id: x.nome for x in listar(con, incluir_inativas=True)}
     mov = []
-    for r in con.execute("SELECT id, data, descricao, tipo, valor FROM lancamentos WHERE conta_id = ? "
+    # no mesmo dia, a ordem é a de registro (um ajuste de conferência fica depois do que já existia)
+    for r in con.execute("SELECT id, data, descricao, tipo, valor, alterado_em FROM lancamentos WHERE conta_id = ? "
                          "AND efetivado = 1 AND ignorado = 0 AND data >= ?", (conta_id, c.data_saldo_inicial)):
-        mov.append((r["data"], 1, r["id"], r["descricao"], r["valor"] if r["tipo"] == "receita" else -r["valor"],
-                    "lancamento"))
+        mov.append((r["data"], r["alterado_em"], r["id"], r["descricao"],
+                    r["valor"] if r["tipo"] == "receita" else -r["valor"], "lancamento"))
     for r in con.execute("SELECT * FROM transferencias WHERE (de_conta_id = ? OR para_conta_id = ?) AND data >= ?",
                          (conta_id, conta_id, c.data_saldo_inicial)):
         if r["para_conta_id"] == conta_id:
-            mov.append((r["data"], 2, r["id"], f"Transferência de {nomes.get(r['de_conta_id'], '?')}",
+            mov.append((r["data"], r["criado_em"], r["id"], f"Transferência de {nomes.get(r['de_conta_id'], '?')}",
                         r["valor"], "transferencia"))
         else:
-            mov.append((r["data"], 2, r["id"], f"Transferência para {nomes.get(r['para_conta_id'], '?')}",
+            mov.append((r["data"], r["criado_em"], r["id"], f"Transferência para {nomes.get(r['para_conta_id'], '?')}",
                         -r["valor"], "transferencia"))
     mov.sort()
     linhas = [LinhaExtrato(c.data_saldo_inicial, "Saldo inicial", c.saldo_inicial, c.saldo_inicial, "inicial")]

@@ -22,6 +22,10 @@ def _dropdown(p: t.Paleta, rotulo: str, valor, opcoes: list[tuple], **kw) -> ft.
         options=[ft.DropdownOption(key=str(k), text=v) for k, v in opcoes], **kw)
 
 
+def _tem_origem(con) -> bool:
+    return any(r[1] == "origem" for r in con.execute("PRAGMA table_info(lancamentos)"))
+
+
 def _pilulas(p: t.Paleta, opcoes: list[tuple[str, str]], atual: str, ao_mudar):
     """Botões em pílula para escolher uma opção (ex.: Provisionado / Efetivado)."""
     linha = ft.Row(spacing=2, tight=True)
@@ -56,7 +60,7 @@ def escolher_escopo(app, titulo: str, pergunta: str, opcoes: list[tuple[str, str
     p = app.p
     botoes = [ft.Container(
         ft.Text(rot, color="#ffffff" if n == 0 else p.texto, weight=ft.FontWeight.W_700),
-        bgcolor=t.AZUL if n == 0 else p.suave, border_radius=999, ink=True,
+        bgcolor=(t.VERMELHO if "Excluir" in rot else t.AZUL) if n == 0 else p.suave, border_radius=999, ink=True,
         padding=ft.Padding.symmetric(horizontal=18, vertical=12),
         on_click=lambda e, v=v: (app.page.pop_dialog(), ao_escolher(v)))
         for n, (v, rot) in enumerate(opcoes)]
@@ -73,8 +77,15 @@ def abrir_lancamento(app, tipo: str = "despesa", item: lanc.Item | None = None, 
     original = replace(item) if item else None
     i = item or lanc.Item(None, tipo, "", 0, hoje_iso(), True)
     if novo:
-        padrao = contas.listar(con)
-        i.conta_id = padrao[0].id if len(padrao) == 1 else None
+        # já vem com a conta usada no último lançamento (ou a única conta)
+        ativas = {c.id for c in contas.listar(con)}
+        ultima = con.execute("SELECT conta_id FROM lancamentos WHERE conta_id IS NOT NULL AND origem IS NULL "
+                             "ORDER BY id DESC LIMIT 1").fetchone() if _tem_origem(con) else \
+            con.execute("SELECT conta_id FROM lancamentos WHERE conta_id IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+        if ultima and ultima[0] in ativas:
+            i.conta_id = ultima[0]
+        elif len(ativas) == 1:
+            i.conta_id = next(iter(ativas))
     estado = {"tipo": i.tipo, "situacao": "efetivado" if i.efetivado else "provisionado", "repetir": "nao",
               "mexeu_situacao": not novo}
 
@@ -331,7 +342,15 @@ def abrir_transferencia(app, de_conta: int | None = None, ao_salvar=None,
         return
     tr = transf or contas.Transferencia(None, de_conta or lista[0][0], 0, 0, hoje_iso())
     de = _dropdown(p, "De", tr.de_conta_id, lista, expand=True)
-    para = _dropdown(p, "Para", tr.para_conta_id or None, lista, expand=True)
+    para = _dropdown(p, "Para", tr.para_conta_id or None, [x for x in lista if x[0] != tr.de_conta_id], expand=True)
+
+    def trocar_de(e):
+        origem = int(de.value) if de.value else 0
+        para.options = [ft.DropdownOption(key=str(k), text=v) for k, v in lista if k != origem]
+        if para.value == str(origem):
+            para.value = None
+        para.update()
+    de.on_select = trocar_de
     valor = t.campo(p, "Valor (R$)", para_texto_campo(tr.valor) if tr.valor else "", autofocus=True,
                     text_size=22, prefix=ft.Text("R$ "))
     data = t.campo(p, "Data", br(tr.data), "dd/mm/aaaa")
