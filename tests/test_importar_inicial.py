@@ -89,7 +89,8 @@ def test_importa_conta_e_consorcio_debitado_nela(con, tmp_path):
     dados = {"contas": [{"nome": "Banco X", "saldo_inicial": 17129, "data_saldo_inicial": "2026-12-16"}],
              "dividas": [{"nome": "Consórcio", "tipo": "consorcio", "saldo_inicial": 0, "data_saldo": "2026-12-16",
                           "valor_parcela": 25227, "parcelas_totais": 59, "parcelas_pagas": 24, "dia": 10,
-                          "carta": 2445500, "contemplado": True, "conta": "Banco X"}]}
+                          "carta": 2445500, "contemplado": True, "conta": "Banco X",
+                          "saldo_banco": 883026}]}
     (tmp_path / "importar_c.json").write_text(json.dumps(dados), encoding="utf-8")
     assert "1 conta(s) criada(s)" in imp.verificar(con, tmp_path)
     acerto = {"contas": [{"nome": "Banco X", "saldo_hoje": 20000, "data": "2026-12-16"}]}
@@ -97,4 +98,4 @@ def test_importa_conta_e_consorcio_debitado_nela(con, tmp_path):
     imp.verificar(con, tmp_path)
     conta = [c for c in cs.listar(con) if c.nome == "Banco X"][0]
     d = dv.listar(con)[0]
-    assert d.conta_id == conta.id and d.saldo_inicial == 35 * 25227 and cs.saldo(con, conta.id) == 20000
+    assert d.conta_id == conta.id and dv.saldo(con, d) == 883026 and cs.saldo(con, conta.id) == 20000

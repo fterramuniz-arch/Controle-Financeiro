@@ -168,12 +168,14 @@ def importar_dividas(con: sqlite3.Connection, dados: dict) -> int:
     from lastro import patrimonio as pt
     n = 0
     for x in dados.get("dividas", []):
-        campos = {k: v for k, v in x.items() if k not in ("bem", "conta")}
+        campos = {k: v for k, v in x.items() if k not in ("bem", "conta", "saldo_banco")}
         if x.get("conta"):
             r = con.execute("SELECT id FROM contas WHERE nome = ? COLLATE NOCASE", (x["conta"],)).fetchone()
             campos["conta_id"] = r[0] if r else None
         d = dv.Divida(None, **campos)
         did = dv.salvar(con, d)
+        if x.get("saldo_banco") is not None:  # o saldo que o banco mostra vale mais que o calculado
+            dv.corrigir_saldo(con, did, x["saldo_banco"], d.data_saldo)
         b = x.get("bem")
         if b:
             pt.salvar_bem(con, pt.Bem(None, b["nome"], b["tipo"], b["valor"], b["data_avaliacao"],
