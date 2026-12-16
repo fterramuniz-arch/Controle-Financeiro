@@ -13,7 +13,7 @@ PASSOS = [
     ("Banco de dados", True),
     ("Contas e Categorias", True),
     ("Lançamentos, transferências e Orçamento", True),
-    ("Cartões, Pessoas e importação de faturas", False),
+    ("Cartões, Pessoas e importação de faturas", True),
     ("Investimentos", False),
     ("Dívidas e Patrimônio", False),
     ("Painel completo e Análise", False),
@@ -87,8 +87,8 @@ class TelaPainel:
                 ft.ProgressBar(value=(feitos + 1) / (len(PASSOS) + 1), bgcolor=p.suave, color=t.VERDE,
                                border_radius=999, bar_height=12),
                 ft.Text("O Painel completo, com balanço do mês, investimentos, faturas, saúde financeira e "
-                        "saldo por mês, fica pronto no último passo. Contas, categorias, lançamentos e orçamento "
-                        "já funcionam.", color=p.texto_2, size=13.5),
+                        "saldo por mês, fica pronto no último passo. Contas, categorias, lançamentos, orçamento, "
+                        "cartões, pessoas e importação de faturas já funcionam.", color=p.texto_2, size=13.5),
                 ft.Column(linhas, spacing=6),
             ], spacing=14)),
         ], spacing=20)
