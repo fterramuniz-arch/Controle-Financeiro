@@ -389,6 +389,22 @@ MIGRACOES: list[str] = [
         PRIMARY KEY (mes, momento)
     );
     """,
+    # 6: transferência recorrente (regra todo mês, ocorrências virtuais até efetivar)
+    """
+    CREATE TABLE transferencia_regras (
+        id INTEGER PRIMARY KEY,
+        de_conta_id INTEGER NOT NULL REFERENCES contas(id),
+        para_conta_id INTEGER NOT NULL REFERENCES contas(id),
+        valor INTEGER NOT NULL CHECK (valor > 0),
+        dia INTEGER NOT NULL,
+        mes_inicio TEXT NOT NULL,
+        mes_fim TEXT,
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    ALTER TABLE transferencias ADD COLUMN regra_id INTEGER REFERENCES transferencia_regras(id) ON DELETE SET NULL;
+    ALTER TABLE transferencias ADD COLUMN regra_mes TEXT;
+    """,
 ]
 
 

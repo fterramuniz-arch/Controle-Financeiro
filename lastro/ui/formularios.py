@@ -355,10 +355,13 @@ def abrir_transferencia(app, de_conta: int | None = None, ao_salvar=None,
     de.on_select = trocar_de
     valor = t.campo(p, "Valor (R$)", para_texto_campo(tr.valor) if tr.valor else "", autofocus=True,
                     text_size=22, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Data", br(tr.data), "dd/mm/aaaa")
+    data = t.campo(p, "Data", br(min(tr.data, hoje_iso()) if tr.virtual else tr.data), "dd/mm/aaaa")
     obs = t.campo(p, "Observação (opcional)", tr.obs)
     erro = ft.Text("", color=t.VERMELHO, size=13, weight=ft.FontWeight.W_600)
     estado = {"avisou": False}
+    nova = tr.id is None and tr.regra_id is None
+    repetir = ft.Switch(label="Repetir todo mês neste dia (ex.: guardar na reserva)", value=False,
+                        active_color=t.AZUL, visible=nova)
 
     def salvar(e):
         try:
@@ -369,26 +372,34 @@ def abrir_transferencia(app, de_conta: int | None = None, ao_salvar=None,
             tr.obs = obs.value or ""
             if not tr.para_conta_id:
                 raise ValueError("Escolha a conta de destino.")
-            if tr.id is None and contas.deixa_negativa(con, tr.de_conta_id, tr.valor) and not estado["avisou"]:
+            if tr.id is None and tr.data <= hoje_iso() and contas.deixa_negativa(con, tr.de_conta_id, tr.valor) \
+                    and not estado["avisou"]:
                 estado["avisou"] = True
                 erro.value = "Atenção: a conta de origem vai ficar negativa. Clique em Transferir de novo para confirmar."
                 erro.update()
                 return
-            contas.transferir(con, tr)
+            if nova and repetir.value:
+                contas.criar_transferencia_recorrente(con, tr)
+            else:
+                if tr.virtual:
+                    tr.regra_mes = tr.regra_mes or tr.data[:7]
+                contas.transferir(con, tr)
         except ValueError as ex:
             msg = str(ex)
             erro.value = "Confira o valor e a data." if "inválid" in msg or "vazio" in msg else msg
             erro.update()
             return
         app.page.pop_dialog()
-        t.aviso(app.page, "Transferência registrada. Ela não entra no balanço do mês.")
+        t.aviso(app.page, "Transferência todo mês criada. Ela não entra no balanço do mês." if nova and repetir.value
+                else "Transferência registrada. Ela não entra no balanço do mês.")
         (ao_salvar or app.recarregar)()
 
-    app.page.show_dialog(t.dialogo(p, "Transferência entre contas", ft.Column([
+    titulo = "Efetivar transferência" if tr.virtual else "Transferência entre contas"
+    app.page.show_dialog(t.dialogo(p, titulo, ft.Column([
         ft.Text("Dinheiro que só muda de lugar entre contas suas. Pix para outra pessoa é despesa.",
                 color=p.texto_2, size=12.5),
         ft.Row([de, ft.Icon(ft.Icons.ARROW_FORWARD_ROUNDED, color=p.texto_2), para], spacing=8),
-        valor, data, obs, erro,
+        valor, data, obs, repetir, erro,
     ], spacing=12, tight=True, horizontal_alignment=ft.CrossAxisAlignment.STRETCH), [
         ft.TextButton("Cancelar", on_click=lambda e: app.page.pop_dialog()),
         t.botao_primario("Transferir", salvar, "SWAP_HORIZ_ROUNDED"),

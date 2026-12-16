@@ -107,3 +107,20 @@ def test_sistema_protegida(con):
     c.tipo = "despesa"
     with pytest.raises(ValueError):
         cat.salvar(con, c)
+
+
+def test_transferencia_recorrente(con):
+    from lastro.datas import data_no_mes, mes_atual, somar_meses
+    a = contas.salvar(con, contas.Conta(None, "Corrente", "corrente", "", "#2563eb", 100000, "2020-01-01"))
+    b = contas.salvar(con, contas.Conta(None, "Reserva", "poupanca", "", "#10b981", 0, "2020-01-01", False))
+    mes = mes_atual()
+    regra = contas.criar_transferencia_recorrente(
+        con, contas.Transferencia(None, a, b, 20000, data_no_mes(mes, 1), "guardar"))
+    assert contas.saldo(con, b) == 20000                                   # a deste mês já foi feita
+    prox = somar_meses(mes, 1)
+    virt = [x for x in contas.transferencias_do_mes(con, prox) if x.virtual]
+    assert len(virt) == 1 and virt[0].valor == 20000 and virt[0].regra_id == regra
+    contas.transferir(con, virt[0])                                        # efetivar a do mês que vem
+    assert not [x for x in contas.transferencias_do_mes(con, prox) if x.virtual]
+    contas.encerrar_transferencia_recorrente(con, regra, prox)
+    assert not contas.transferencias_do_mes(con, somar_meses(mes, 2))

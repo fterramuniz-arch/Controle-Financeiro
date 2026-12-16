@@ -91,7 +91,9 @@ def previsto_fim_mes(con: sqlite3.Connection, conta_id: int) -> int:
     mes = mes_atual()
     pendentes = [i for i in lanc.itens_do_mes(con, mes) + lanc.atrasados_anteriores(con, mes)
                  if not i.efetivado and i.conta_id == conta_id]
-    return saldo(con, conta_id) + sum(i.sinal for i in pendentes)
+    transf = sum((x.valor if x.para_conta_id == conta_id else -x.valor)
+                 for x in transferencias_do_mes(con, mes) if x.virtual and conta_id in (x.de_conta_id, x.para_conta_id))
+    return saldo(con, conta_id) + sum(i.sinal for i in pendentes) + transf
 
 
 def desativar(con: sqlite3.Connection, conta_id: int) -> None:
@@ -121,8 +123,12 @@ def resumo(con: sqlite3.Connection) -> dict:
     ids_fora = {c.id for c in listar(con) if not c.no_disponivel}
     pendentes = [i for i in lanc.itens_do_mes(con, mes) + lanc.atrasados_anteriores(con, mes)
                  if not i.efetivado and i.conta_id not in ids_fora]
+    transf = 0
+    for x in transferencias_do_mes(con, mes):
+        if x.virtual:
+            transf += (0 if x.de_conta_id in ids_fora else -x.valor) + (0 if x.para_conta_id in ids_fora else x.valor)
     return {"disponivel": disponivel, "fora": fora, "total": disponivel + fora,
-            "previsto_fim_mes": disponivel + sum(i.sinal for i in pendentes)}
+            "previsto_fim_mes": disponivel + sum(i.sinal for i in pendentes) + transf}
 
 
 # ---------------------------------------------------------------- transferências
@@ -135,6 +141,13 @@ class Transferencia:
     valor: int
     data: str
     obs: str = ""
+    regra_id: int | None = None
+    regra_mes: str | None = None
+
+    @property
+    def virtual(self) -> bool:
+        """Ocorrência de uma transferência recorrente que ainda não foi feita."""
+        return self.id is None and self.regra_id is not None
 
 
 def transferir(con: sqlite3.Connection, t: Transferencia) -> int:
@@ -145,8 +158,9 @@ def transferir(con: sqlite3.Connection, t: Transferencia) -> int:
         raise ValueError("O valor precisa ser maior que zero.")
     with con:
         if t.id is None:
-            cur = con.execute("INSERT INTO transferencias (de_conta_id, para_conta_id, valor, data, obs) "
-                              "VALUES (?, ?, ?, ?, ?)", (t.de_conta_id, t.para_conta_id, t.valor, t.data, t.obs))
+            cur = con.execute("INSERT INTO transferencias (de_conta_id, para_conta_id, valor, data, obs, regra_id, "
+                              "regra_mes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                              (t.de_conta_id, t.para_conta_id, t.valor, t.data, t.obs, t.regra_id, t.regra_mes))
             return cur.lastrowid
         con.execute("UPDATE transferencias SET de_conta_id=?, para_conta_id=?, valor=?, data=?, obs=? WHERE id=?",
                     (t.de_conta_id, t.para_conta_id, t.valor, t.data, t.obs, t.id))
@@ -159,9 +173,48 @@ def excluir_transferencia(con: sqlite3.Connection, transf_id: int) -> None:
 
 
 def transferencias_do_mes(con: sqlite3.Connection, mes: str) -> list[Transferencia]:
-    return [Transferencia(r["id"], r["de_conta_id"], r["para_conta_id"], r["valor"], r["data"], r["obs"])
-            for r in con.execute("SELECT * FROM transferencias WHERE substr(data, 1, 7) = ? ORDER BY data, id",
-                                 (mes,))]
+    """Transferências feitas no mês + as recorrentes que ainda faltam fazer (virtuais)."""
+    from lastro.datas import data_no_mes
+    feitas = [Transferencia(r["id"], r["de_conta_id"], r["para_conta_id"], r["valor"], r["data"], r["obs"],
+                            r["regra_id"], r["regra_mes"])
+              for r in con.execute("SELECT * FROM transferencias WHERE substr(data, 1, 7) = ? OR regra_mes = ? "
+                                   "ORDER BY data, id", (mes, mes))]
+    feitas = [x for x in feitas if x.regra_mes in (None, mes) or x.data[:7] == mes]
+    ja = {x.regra_id for x in feitas if x.regra_id and x.regra_mes == mes}
+    for r in regras_transferencia(con, mes):
+        if r["id"] not in ja:
+            feitas.append(Transferencia(None, r["de_conta_id"], r["para_conta_id"], r["valor"],
+                                        data_no_mes(mes, r["dia"]), r["obs"], r["id"], mes))
+    feitas.sort(key=lambda x: (x.data, x.id or 0))
+    return feitas
+
+
+def regras_transferencia(con: sqlite3.Connection, mes: str | None = None) -> list[sqlite3.Row]:
+    if mes is None:
+        return con.execute("SELECT * FROM transferencia_regras ORDER BY id").fetchall()
+    return con.execute("SELECT * FROM transferencia_regras WHERE mes_inicio <= ? AND (mes_fim IS NULL OR mes_fim >= ?)",
+                       (mes, mes)).fetchall()
+
+
+def criar_transferencia_recorrente(con: sqlite3.Connection, t: Transferencia) -> int:
+    """Transferência todo mês no mesmo dia (ex.: guardar na reserva dia 5). Se a data já chegou, faz a deste mês."""
+    from lastro.datas import hoje_iso
+    if t.de_conta_id == t.para_conta_id:
+        raise ValueError("Escolha duas contas diferentes.")
+    if t.valor <= 0:
+        raise ValueError("O valor precisa ser maior que zero.")
+    with con:
+        regra = con.execute("INSERT INTO transferencia_regras (de_conta_id, para_conta_id, valor, dia, mes_inicio, obs) "
+                            "VALUES (?, ?, ?, ?, ?, ?)", (t.de_conta_id, t.para_conta_id, t.valor, int(t.data[8:10]),
+                                                          t.data[:7], t.obs)).lastrowid
+    if t.data <= hoje_iso():
+        transferir(con, Transferencia(None, t.de_conta_id, t.para_conta_id, t.valor, t.data, t.obs, regra, t.data[:7]))
+    return regra
+
+
+def encerrar_transferencia_recorrente(con: sqlite3.Connection, regra_id: int, ultimo_mes: str) -> None:
+    with con:
+        con.execute("UPDATE transferencia_regras SET mes_fim = ? WHERE id = ?", (ultimo_mes, regra_id))
 
 
 def deixa_negativa(con: sqlite3.Connection, conta_id: int, valor: int) -> bool:

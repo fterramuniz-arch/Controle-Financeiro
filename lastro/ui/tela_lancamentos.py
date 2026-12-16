@@ -6,7 +6,7 @@ from lastro import categorias as cat
 from lastro import cartoes as ct
 from lastro import contas
 from lastro import lancamentos as lanc
-from lastro.datas import br, dia_curto, mes_atual, mes_extenso, somar_meses
+from lastro.datas import br, dia_curto, hoje_iso, mes_atual, mes_extenso, somar_meses
 from lastro.dinheiro import brl
 from lastro.ui import formularios as f
 from lastro.ui import formularios_cartao as fc
@@ -325,21 +325,49 @@ class TelaLancamentos:
 
     def linha_transferencia(self, x: contas.Transferencia, nomes_contas) -> ft.Control:
         p = self.app.p
+        selos = [t.pilula("fora do balanço", "#64748b", tamanho=10.5)]
+        if x.regra_id:
+            selos.insert(0, t.pilula("Todo mês", "#0ea5e9", tamanho=10.5))
+        if x.virtual:
+            itens_menu = [ft.PopupMenuItem(content=ft.Text("Encerrar repetição (deste mês em diante)"),
+                                           icon=ft.Icons.STOP_CIRCLE_ROUNDED,
+                                           on_click=lambda e: self.encerrar_transf(x, somar_meses(x.regra_mes, -1)))]
+        else:
+            itens_menu = [ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
+                                           on_click=lambda e: f.abrir_transferencia(self.app, transf=x)),
+                          ft.PopupMenuItem(content=ft.Text("Excluir"), icon=ft.Icons.DELETE_ROUNDED,
+                                           on_click=lambda e: self.excluir_transf(x))]
+            if x.regra_id:
+                itens_menu.append(ft.PopupMenuItem(content=ft.Text("Encerrar repetição (depois deste mês)"),
+                                                   icon=ft.Icons.STOP_CIRCLE_ROUNDED,
+                                                   on_click=lambda e: self.encerrar_transf(x, x.regra_mes or x.data[:7])))
+        if x.virtual:
+            situacao = t.pilula("Atrasada" if x.data < hoje_iso() else "Provisionada",
+                                t.VERMELHO if x.data < hoje_iso() else "#64748b", tamanho=11)
+            botao = ft.Container(ft.Text("Efetivar", size=12.5, weight=ft.FontWeight.W_700, color=t.VERDE),
+                                 border=ft.Border.all(1.5, t.VERDE), border_radius=999, ink=True, width=84,
+                                 alignment=ft.Alignment.CENTER, padding=ft.Padding.symmetric(vertical=6),
+                                 on_click=lambda e: f.abrir_transferencia(self.app, transf=x))
+            meio = [ft.Container(situacao, width=104, alignment=ft.Alignment.CENTER_RIGHT),
+                    ft.Container(botao, width=92, alignment=ft.Alignment.CENTER)]
+        else:
+            meio = [ft.Container(width=202)]  # mesmo espaço da situação + botão, para alinhar o valor
         return ft.Container(ft.Row([
             ft.Row([ft.Container(width=40), t.selo_icone("SWAP_HORIZ_ROUNDED", t.AZUL, 38, 13),
-                    ft.Column([ft.Row([ft.Text("Transferência", weight=ft.FontWeight.W_700, color=p.texto),
-                                       t.pilula("fora do balanço", "#64748b", tamanho=10.5)], spacing=6),
+                    ft.Column([ft.Row([ft.Text("Transferência", weight=ft.FontWeight.W_700, color=p.texto)] + selos,
+                                      spacing=6),
                                ft.Text(f"{nomes_contas.get(x.de_conta_id, '?')} → {nomes_contas.get(x.para_conta_id, '?')}"
                                        + (f"  ·  {x.obs}" if x.obs else ""), size=12, color=p.texto_2)],
                               spacing=1)], spacing=10, expand=True),
-            ft.Row([ft.Text(brl(x.valor), weight=ft.FontWeight.W_800, size=15, color=p.texto),
-                    ft.Container(width=202),  # mesmo espaço da situação + botão, para alinhar o valor
-                    ft.PopupMenuButton(icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2, items=[
-                        ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
-                                         on_click=lambda e: f.abrir_transferencia(self.app, transf=x)),
-                        ft.PopupMenuItem(content=ft.Text("Excluir"), icon=ft.Icons.DELETE_ROUNDED,
-                                         on_click=lambda e: self.excluir_transf(x))])], spacing=6),
+            ft.Row([ft.Text(brl(x.valor), weight=ft.FontWeight.W_800, size=15, color=p.texto)] + meio +
+                   [ft.PopupMenuButton(icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2, items=itens_menu)],
+                   spacing=6),
         ]), bgcolor=p.suave, border_radius=999, padding=ft.Padding.only(left=4, right=6, top=6, bottom=6))
+
+    def encerrar_transf(self, x: contas.Transferencia, ultimo_mes: str) -> None:
+        contas.encerrar_transferencia_recorrente(self.app.con, x.regra_id, ultimo_mes)
+        self.app.recarregar()
+        t.aviso(self.app.page, "Repetição encerrada.")
 
     # ---------- ações ----------
     def trocar_mes(self, mes: str) -> None:
