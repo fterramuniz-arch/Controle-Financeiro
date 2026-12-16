@@ -140,9 +140,12 @@ class Grafico:
             formas.append(_texto(ESQ - 10, yy, curto(int(m)), p.texto_3, 11, ft.FontWeight.W_500,
                                  ft.Alignment.CENTER_RIGHT))
         formas += self._barras(xc, y, cw)
+        etiquetas: list = []
         for ln in self.linhas:
-            formas += self._linha(ln, xc, y, lo)
-        return formas
+            corpo, rot = self._linha(ln, xc, y, lo)
+            formas += corpo
+            etiquetas += rot
+        return formas + etiquetas        # etiquetas por último: nenhuma linha passa por cima delas
 
     # ------------------------------------------------------------ barras empilhadas
     def _barras(self, xc, y, cw) -> list:
@@ -184,12 +187,13 @@ class Grafico:
         return formas
 
     # ------------------------------------------------------------ linhas suaves
-    def _linha(self, ln: Linha, xc, y, lo) -> list:
+    def _linha(self, ln: Linha, xc, y, lo) -> tuple[list, list]:
         p = self.p
         pts = [(xc(i), y(v), v, i) for i, v in enumerate(ln.valores) if v is not None]
         if not pts:
-            return []
+            return [], []
         formas: list = []
+        etiquetas: list = []
         i_atual = next((i for i, c in enumerate(self.colunas) if c.mes == self.atual), None)
         if i_atual is None:
             i_atual = -1 if self.colunas[0].mes > self.atual else len(self.colunas) - 1
@@ -251,8 +255,8 @@ class Grafico:
                     feitos.add(i)
                     fundo = t.VERMELHO if v < 0 else (t.AZUL_MARINHO if not p.escuro else "#334155")
                     dy = 20 if v < 0 else -20
-                    formas += _pilula(x, yy + dy, ("− R$ " if v < 0 else "R$ ") + curto(abs(v)), fundo)
-        return formas
+                    etiquetas += _pilula(x, yy + dy, ("− R$ " if v < 0 else "R$ ") + curto(abs(v)), fundo)
+        return formas, etiquetas
 
     # ------------------------------------------------------------ controle
     def montar(self) -> ft.Control:
