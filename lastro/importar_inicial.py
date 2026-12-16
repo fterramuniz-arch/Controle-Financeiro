@@ -97,7 +97,8 @@ def importar_cartoes(con: sqlite3.Connection, dados: dict) -> int:
                 total = x["valor_parcela"] * x["parcelas"]
                 primeira = somar_meses(mes, -(x["parcela"] - 1))
                 compra = ct.Compra(None, cid, x["descricao"], f"{primeira}-01", total, x["parcelas"],
-                                   parcela_inicial=x["parcela"], mes_primeira=primeira, obs=obs, donos=donos)
+                                   tipo=x.get("tipo", "compra"), parcela_inicial=x["parcela"],
+                                   mes_primeira=primeira, obs=obs, donos=donos)
                 compra_id = ct.salvar_compra(con, compra)
                 if x.get("antecipadas") and x["parcela"] < x["parcelas"]:
                     with con:
