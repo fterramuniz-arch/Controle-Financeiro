@@ -1,6 +1,6 @@
-"""Importação inicial (uma vez só) a partir de um arquivo deixado na pasta de dados do Lastro.
+"""Importação inicial (uma vez só) a partir de arquivos deixados na pasta de dados do Lastro.
 
-O arquivo `importar_emprestimos.json` não vai para o GitHub: o Claude coloca direto no computador.
+Os arquivos `importar_*.json` não vão para o GitHub: o Claude coloca direto no computador.
 Ao abrir, o app importa, guarda um recibo na configuração e renomeia o arquivo para `.importado`
 (assim não importa duas vezes).
 
@@ -10,6 +10,14 @@ Formato:
     "frequencia": "mensal", "obs": "",
     "parcelas": [{"vencimento": "2026-12-07", "capital": 126792, "juros": 52208}, ...]}]}
 Valores em centavos. Nenhuma conta é mexida: o dinheiro saiu no passado.
+
+Faturas de cartão (compras já em andamento), no mesmo arquivo:
+{"cartoes": [{"nome": "Mercado Pago", "fechamento": 11, "vencimento": 16, "limite": 4680000,
+              "disponivel": 1298568, "mes_fatura": "2027-01",
+              "compras": [{"descricao": "LATAM AIR", "parcela": 3, "parcelas": 4, "valor_parcela": 58221,
+                           "donos": [{"pessoa": null, "valor_parcela": 38814}, {"pessoa": "Jack", "valor_parcela": 19407}],
+                           "antecipadas": false, "fixo": false}]}]}
+"pessoa": null = a parte do Felipe. "antecipadas": true = todas as parcelas que faltam vieram nesta fatura.
 """
 from __future__ import annotations
 
@@ -27,6 +35,7 @@ from lastro.datas import hoje_iso
 from lastro.dinheiro import brl
 
 ARQUIVO = "importar_emprestimos.json"
+PADRAO = "importar_*.json"
 
 
 def importar_emprestimos(con: sqlite3.Connection, dados: dict) -> int:
@@ -57,25 +66,71 @@ def importar_emprestimos(con: sqlite3.Connection, dados: dict) -> int:
     return n
 
 
+def importar_cartoes(con: sqlite3.Connection, dados: dict) -> int:
+    """Cria (ou reaproveita) o cartão e lança as compras em andamento. Devolve quantas compras entraram."""
+    from lastro import cartoes as ct
+    from lastro.datas import somar_meses
+    n = 0
+    for c in dados.get("cartoes", []):
+        existente = con.execute("SELECT id FROM cartoes WHERE nome = ? COLLATE NOCASE", (c["nome"].strip(),)).fetchone()
+        if existente:
+            cid = existente[0]
+            cartao = ct.obter_cartao(con, cid)
+            cartao.fechamento, cartao.vencimento = c["fechamento"], c["vencimento"]
+            cartao.limite = c.get("limite", cartao.limite)
+            ct.salvar_cartao(con, cartao)
+        else:
+            cid = ct.salvar_cartao(con, ct.Cartao(None, c["nome"].strip(), c["fechamento"], c["vencimento"],
+                                                  c.get("limite", 0), cor=c.get("cor", "#2563eb")))
+        mes = c["mes_fatura"]
+        for x in c["compras"]:
+            donos = []
+            for d in x.get("donos") or [{"pessoa": None, "valor_parcela": x["valor_parcela"]}]:
+                pid = ps.criar_rapido(con, d["pessoa"]) if d.get("pessoa") else None
+                donos.append((pid, d["valor_parcela"] * (x["parcelas"] or 1)))
+            obs = "Importada da fatura (data da compra não informada)"
+            if x.get("fixo"):
+                compra = ct.Compra(None, cid, x["descricao"], f"{mes}-01", x["valor_parcela"], 0, mes_primeira=mes,
+                                   obs=obs, donos=donos)
+                ct.salvar_compra(con, compra)
+            else:
+                total = x["valor_parcela"] * x["parcelas"]
+                primeira = somar_meses(mes, -(x["parcela"] - 1))
+                compra = ct.Compra(None, cid, x["descricao"], f"{primeira}-01", total, x["parcelas"],
+                                   parcela_inicial=x["parcela"], mes_primeira=primeira, obs=obs, donos=donos)
+                compra_id = ct.salvar_compra(con, compra)
+                if x.get("antecipadas") and x["parcela"] < x["parcelas"]:
+                    with con:
+                        con.execute("INSERT INTO antecipacoes (compra_id, a_partir, mes, desconto, passar_pessoa) "
+                                    "VALUES (?, ?, ?, 0, 0)", (compra_id, x["parcela"] + 1, mes))
+            n += 1
+        if c.get("disponivel") is not None:
+            ct.corrigir_limite(con, cid, c["disponivel"])
+    return n
+
+
 def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
     """Procura o arquivo e importa. Devolve a frase para mostrar na tela (ou None)."""
-    arq = (pasta or pasta_dados()) / ARQUIVO
-    if not arq.exists():
-        return None
-    try:
-        bruto = arq.read_bytes()
-        assinatura = hashlib.sha256(bruto).hexdigest()[:16]
-        feitos = set(filter(None, ler_config(con, "importacoes", "").split(",")))
-        if assinatura in feitos:
-            arq.rename(arq.with_suffix(".importado"))
-            return None
-        n = importar_emprestimos(con, json.loads(bruto.decode("utf-8")))
-        gravar_config(con, "importacoes", ",".join(sorted(feitos | {assinatura})))
-        destino = arq.with_suffix(".importado")
-        if destino.exists():
-            destino.unlink()
-        arq.rename(destino)
-        return f"{n} empréstimo(s) importado(s). Confira em Investimentos."
-    except Exception:
-        logging.exception("importação inicial")
-        return "Não consegui importar os empréstimos. Mande um print para o Claude."
+    frases = []
+    for arq in sorted((pasta or pasta_dados()).glob(PADRAO)):
+        try:
+            bruto = arq.read_bytes()
+            assinatura = hashlib.sha256(bruto).hexdigest()[:16]
+            feitos = set(filter(None, ler_config(con, "importacoes", "").split(",")))
+            if assinatura not in feitos:
+                dados = json.loads(bruto.decode("utf-8"))
+                n_emp = importar_emprestimos(con, dados) if dados.get("emprestimos") else 0
+                n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
+                gravar_config(con, "importacoes", ",".join(sorted(feitos | {assinatura})))
+                if n_emp:
+                    frases.append(f"{n_emp} empréstimo(s) importado(s)")
+                if n_cmp:
+                    frases.append(f"{n_cmp} compra(s) de cartão importada(s)")
+            destino = arq.with_suffix(".importado")
+            if destino.exists():
+                destino.unlink()
+            arq.rename(destino)
+        except Exception:
+            logging.exception("importação inicial: %s", arq.name)
+            return f"Não consegui importar {arq.name}. Mande um print para o Claude."
+    return (" e ".join(frases) + ". Confira no app.") if frases else None
