@@ -36,6 +36,8 @@ class Item:
     parcela: int | None = None
     parcelas: int | None = None
     ignorado: bool = False
+    origem: str | None = None      # 'fatura' ou 'pessoa' quando o lançamento nasceu em outro módulo
+    origem_id: int | None = None
 
     @property
     def virtual(self) -> bool:
@@ -76,7 +78,9 @@ class Regra:
 def _item(r: sqlite3.Row) -> Item:
     return Item(r["id"], r["tipo"], r["descricao"], r["valor"], r["data"], bool(r["efetivado"]),
                 r["conta_id"], r["categoria_id"], r["obs"], bool(r["fora_balanco"]), r["regra_id"],
-                r["regra_mes"], r["grupo"], r["parcela"], r["parcelas"], bool(r["ignorado"]))
+                r["regra_mes"], r["grupo"], r["parcela"], r["parcelas"], bool(r["ignorado"]),
+                r["origem"] if "origem" in r.keys() else None,
+                r["origem_id"] if "origem_id" in r.keys() else None)
 
 
 def _regra(r: sqlite3.Row) -> Regra:
@@ -175,6 +179,20 @@ def _gravar(con, i: Item) -> int:
         "obs=?, fora_balanco=?, regra_id=?, regra_mes=?, ignorado=?, grupo=?, parcela=?, parcelas=?, "
         "alterado_em=datetime('now','localtime') WHERE id=?", campos + (i.id,))
     return i.id
+
+
+def criar_movimento(con: sqlite3.Connection, tipo: str, descricao: str, valor: int, data: str, conta_id: int,
+                    origem: str, origem_id: int, categoria_id: int | None = None,
+                    fora_balanco: bool = True) -> int:
+    """Movimento de conta criado por outro módulo (pagamento de fatura, dinheiro de pessoa).
+
+    Não abre transação própria: quem chama controla o `with con`.
+    """
+    cur = con.execute(
+        "INSERT INTO lancamentos (tipo, descricao, valor, data, efetivado, conta_id, categoria_id, fora_balanco, "
+        "origem, origem_id) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
+        (tipo, descricao, valor, data, conta_id, categoria_id, int(fora_balanco), origem, origem_id))
+    return cur.lastrowid
 
 
 def salvar(con: sqlite3.Connection, i: Item) -> int:

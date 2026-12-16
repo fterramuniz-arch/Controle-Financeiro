@@ -3,11 +3,13 @@
 import flet as ft
 
 from lastro import categorias as cat
+from lastro import cartoes as ct
 from lastro import contas
 from lastro import lancamentos as lanc
 from lastro.datas import br, dia_curto, mes_atual, mes_extenso, somar_meses
 from lastro.dinheiro import brl
 from lastro.ui import formularios as f
+from lastro.ui import formularios_cartao as fc
 from lastro.ui import tema as t
 
 
@@ -72,7 +74,7 @@ class TelaLancamentos:
     def montar(self) -> ft.Control:
         app, p, cls = self.app, self.app.p, TelaLancamentos
         con = app.con
-        itens = lanc.itens_do_mes(con, cls.mes)
+        itens = ct.itens_do_mes_com_cartoes(con, cls.mes)
         tot = lanc.totais(itens)
         cats = self._cats()
         nomes_contas = {c.id: c.nome for c in contas.listar(con, incluir_inativas=True)}
@@ -196,10 +198,14 @@ class TelaLancamentos:
 
     @staticmethod
     def _chave(i: lanc.Item):
+        if i.origem == "fatura_resumo":
+            return ("fatura", i.origem_id, i.efetivado)
         return i.id if i.id else (i.regra_id, i.regra_mes)
 
     def linha(self, i: lanc.Item, cats, nomes_contas) -> ft.Control:
         p = self.app.p
+        if i.origem == "fatura_resumo":
+            return self.linha_fatura(i)
         nome_cat, icone, cor, pai = cats.get(i.categoria_id, ("Sem categoria", "LABEL_ROUNDED", "#94a3b8", None))
         if pai and pai in cats:
             nome_cat = f"{cats[pai][0]} › {nome_cat}"
@@ -250,6 +256,41 @@ class TelaLancamentos:
                 ft.PopupMenuButton(icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2, items=acoes),
             ], spacing=6),
         ]), bgcolor=p.suave, border_radius=999, padding=ft.Padding.only(left=4, right=6, top=6, bottom=6))
+
+    def linha_fatura(self, i: lanc.Item) -> ft.Control:
+        """A sua parte de uma fatura de cartão: entra no balanço do mês no dia do vencimento."""
+        app, p = self.app, self.app.p
+        cartao = ct.obter_cartao(app.con, i.origem_id)
+        f = ct.fatura(app.con, cartao.id, TelaLancamentos.mes)
+        situacao = "Paga" if i.efetivado else ("Atrasada" if i.atrasado else "A pagar")
+        cor_sit = t.VERDE if i.efetivado else (t.VERMELHO if i.atrasado else "#64748b")
+        botao = ft.Container(ft.Text("Pagar", size=12.5, weight=ft.FontWeight.W_700, color=t.VERDE),
+                             border=ft.Border.all(1.5, t.VERDE), border_radius=999, ink=True, width=84,
+                             alignment=ft.Alignment.CENTER, padding=ft.Padding.symmetric(vertical=6),
+                             on_click=lambda e: fc.abrir_pagamento(app, cartao.id, TelaLancamentos.mes),
+                             visible=not i.efetivado)
+        sub = f"Cartão · fatura total {brl(max(0, f.total))}"
+        if f.dos_outros:
+            sub += f" · dos outros {brl(f.dos_outros)}"
+        return ft.Container(ft.Row([
+            ft.Row([ft.Container(width=40), t.selo_icone("CREDIT_CARD_ROUNDED", cartao.cor, 38, 13),
+                    ft.Column([ft.Row([ft.Text(i.descricao, weight=ft.FontWeight.W_700, color=p.texto, size=14.5),
+                                       t.pilula("sua parte", "#14b8a6", tamanho=10.5)], spacing=6),
+                               ft.Text(sub, size=12, color=p.texto_2)], spacing=1)], spacing=10, expand=True),
+            ft.Row([
+                ft.Text(brl(i.sinal, True), weight=ft.FontWeight.W_800, size=15, color=p.negativo),
+                ft.Container(t.pilula(situacao, cor_sit, tamanho=11), width=104, alignment=ft.Alignment.CENTER_RIGHT),
+                ft.Container(botao, width=92, alignment=ft.Alignment.CENTER),
+                ft.PopupMenuButton(icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2, items=[
+                    ft.PopupMenuItem(content=ft.Text("Ver a fatura"), icon=ft.Icons.LIST_ALT_ROUNDED,
+                                     on_click=lambda e: self.ver_fatura(cartao.id))]),
+            ], spacing=6),
+        ]), bgcolor=p.suave, border_radius=999, padding=ft.Padding.only(left=4, right=6, top=6, bottom=6))
+
+    def ver_fatura(self, cartao_id: int) -> None:
+        from lastro.ui.tela_cartoes import TelaCartoes
+        TelaCartoes.mes, TelaCartoes.aba, TelaCartoes.cartao_aberto = TelaLancamentos.mes, "faturas", cartao_id
+        self.app.ir("cartoes")
 
     def linha_transferencia(self, x: contas.Transferencia, nomes_contas) -> ft.Control:
         p = self.app.p

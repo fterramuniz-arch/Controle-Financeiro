@@ -2,7 +2,7 @@
 
 import flet as ft
 
-from lastro import contas
+from lastro import cartoes, contas
 from lastro import lancamentos as lanc
 from lastro.datas import mes_atual
 from lastro.dinheiro import brl
@@ -53,7 +53,7 @@ class TelaPainel:
         r = contas.resumo(app.con)
         qtd_contas = len(contas.listar(app.con))
         feitos = sum(1 for _, ok in PASSOS if ok)
-        tot = lanc.totais(lanc.itens_do_mes(app.con, mes_atual()))
+        tot = lanc.totais(cartoes.itens_do_mes_com_cartoes(app.con, mes_atual()))
 
         linhas = []
         for i, (nome, ok) in enumerate(PASSOS, start=1):

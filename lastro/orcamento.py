@@ -51,7 +51,7 @@ def _ids_familia(con, categoria_id: int) -> set[int]:
 def gasto(con: sqlite3.Connection, categoria_id: int, mes: str, itens: list[lanc.Item] | None = None) -> tuple[int, int]:
     """(efetivado, provisionado) do mês na categoria e subcategorias."""
     ids = _ids_familia(con, categoria_id)
-    itens = itens if itens is not None else lanc.itens_do_mes(con, mes)
+    itens = itens if itens is not None else _itens(con, mes)
     efet = prov = 0
     for i in itens:
         if i.tipo != "despesa" or i.categoria_id not in ids or i.fora_balanco:
@@ -115,8 +115,14 @@ class LinhaOrcamento:
         return "verde"
 
 
+def _itens(con, mes: str) -> list:
+    """Lançamentos + sua parte das compras no cartão (pelo mês da fatura), cada uma na sua categoria."""
+    from lastro import cartoes
+    return lanc.itens_do_mes(con, mes) + cartoes.itens_por_categoria(con, mes)
+
+
 def painel(con: sqlite3.Connection, mes: str) -> list[LinhaOrcamento]:
-    itens = lanc.itens_do_mes(con, mes)
+    itens = _itens(con, mes)
     linhas = []
     for c in arvore(con, "despesa"):
         for x in [c] + c.filhas:

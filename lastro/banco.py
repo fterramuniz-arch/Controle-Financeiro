@@ -132,6 +132,137 @@ MIGRACOES: list[str] = [
         acumula INTEGER NOT NULL DEFAULT 0
     );
     """,
+    # 3 - Passo 6: cartões, pessoas, compras, faturas e importação
+    """
+    ALTER TABLE lancamentos ADD COLUMN origem TEXT;
+    ALTER TABLE lancamentos ADD COLUMN origem_id INTEGER;
+    CREATE INDEX idx_lanc_origem ON lancamentos(origem, origem_id);
+
+    CREATE TABLE pessoas (
+        id INTEGER PRIMARY KEY,
+        nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        apelido TEXT NOT NULL DEFAULT '',
+        telefone TEXT NOT NULL DEFAULT '',
+        saldo_inicial INTEGER NOT NULL DEFAULT 0,
+        data_saldo_inicial TEXT,
+        obs TEXT NOT NULL DEFAULT '',
+        ativa INTEGER NOT NULL DEFAULT 1,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE cartoes (
+        id INTEGER PRIMARY KEY,
+        nome TEXT NOT NULL,
+        final TEXT NOT NULL DEFAULT '',
+        fechamento INTEGER NOT NULL CHECK (fechamento BETWEEN 1 AND 31),
+        vencimento INTEGER NOT NULL CHECK (vencimento BETWEEN 1 AND 31),
+        limite INTEGER NOT NULL DEFAULT 0,
+        ajuste_limite INTEGER NOT NULL DEFAULT 0,
+        cor TEXT NOT NULL DEFAULT '#2563eb',
+        padrao INTEGER NOT NULL DEFAULT 0,
+        ativo INTEGER NOT NULL DEFAULT 1,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE importacoes (
+        id INTEGER PRIMARY KEY,
+        cartao_id INTEGER NOT NULL REFERENCES cartoes(id),
+        mes TEXT NOT NULL,
+        arquivos TEXT NOT NULL DEFAULT '',
+        total_banco INTEGER,
+        desfeita INTEGER NOT NULL DEFAULT 0,
+        quando TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE importacao_arquivos (
+        hash TEXT PRIMARY KEY,
+        importacao_id INTEGER NOT NULL REFERENCES importacoes(id) ON DELETE CASCADE,
+        nome TEXT NOT NULL
+    );
+
+    CREATE TABLE compras (
+        id INTEGER PRIMARY KEY,
+        cartao_id INTEGER NOT NULL REFERENCES cartoes(id),
+        tipo TEXT NOT NULL DEFAULT 'compra',
+        descricao TEXT NOT NULL,
+        descricao_banco TEXT NOT NULL DEFAULT '',
+        data TEXT NOT NULL,
+        valor INTEGER NOT NULL CHECK (valor > 0),
+        parcelas INTEGER NOT NULL DEFAULT 1,
+        parcela_inicial INTEGER NOT NULL DEFAULT 1,
+        mes_primeira TEXT NOT NULL,
+        mes_fim TEXT,
+        categoria_id INTEGER REFERENCES categorias(id),
+        origem_id INTEGER REFERENCES compras(id) ON DELETE CASCADE,
+        cancelada_mes TEXT,
+        importacao_id INTEGER REFERENCES importacoes(id) ON DELETE SET NULL,
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        alterado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    CREATE INDEX idx_compras_cartao ON compras(cartao_id);
+
+    CREATE TABLE compra_donos (
+        id INTEGER PRIMARY KEY,
+        compra_id INTEGER NOT NULL REFERENCES compras(id) ON DELETE CASCADE,
+        pessoa_id INTEGER REFERENCES pessoas(id),
+        valor INTEGER NOT NULL
+    );
+    CREATE INDEX idx_donos_compra ON compra_donos(compra_id);
+
+    CREATE TABLE compra_reajustes (
+        id INTEGER PRIMARY KEY,
+        compra_id INTEGER NOT NULL REFERENCES compras(id) ON DELETE CASCADE,
+        mes_inicio TEXT NOT NULL,
+        valor INTEGER NOT NULL,
+        UNIQUE (compra_id, mes_inicio)
+    );
+
+    CREATE TABLE antecipacoes (
+        id INTEGER PRIMARY KEY,
+        compra_id INTEGER NOT NULL REFERENCES compras(id) ON DELETE CASCADE,
+        a_partir INTEGER NOT NULL,
+        mes TEXT NOT NULL,
+        desconto INTEGER NOT NULL DEFAULT 0,
+        passar_pessoa INTEGER NOT NULL DEFAULT 0,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE fatura_pagamentos (
+        id INTEGER PRIMARY KEY,
+        cartao_id INTEGER NOT NULL REFERENCES cartoes(id),
+        mes TEXT NOT NULL,
+        data TEXT NOT NULL,
+        valor INTEGER NOT NULL CHECK (valor > 0),
+        pessoa_id INTEGER REFERENCES pessoas(id),
+        conta_id INTEGER REFERENCES contas(id),
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE pessoa_movimentos (
+        id INTEGER PRIMARY KEY,
+        pessoa_id INTEGER NOT NULL REFERENCES pessoas(id),
+        tipo TEXT NOT NULL,
+        data TEXT NOT NULL,
+        valor INTEGER NOT NULL CHECK (valor > 0),
+        conta_id INTEGER REFERENCES contas(id),
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE regras_dono (
+        id INTEGER PRIMARY KEY,
+        palavra TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        pessoa_id INTEGER REFERENCES pessoas(id)
+    );
+
+    CREATE TABLE regras_descricao (
+        id INTEGER PRIMARY KEY,
+        original TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        limpa TEXT NOT NULL
+    );
+    """,
 ]
 
 

@@ -18,7 +18,9 @@ def _dropdown(p: t.Paleta, rotulo: str, valor, opcoes: list[tuple], **kw) -> ft.
     return ft.Dropdown(
         label=rotulo, value=None if valor is None else str(valor), border_radius=16, filled=True,
         fill_color=p.suave, border_color=ft.Colors.TRANSPARENT, menu_height=360, enable_filter=True,
-        editable=kw.pop("editable", False),
+        editable=kw.get("editable", False),
+        # com um tratador, o texto digitado (nome novo) volta para o Python
+        on_text_change=kw.pop("on_text_change", (lambda e: None) if kw.pop("editable", False) else None),
         options=[ft.DropdownOption(key=str(k), text=v) for k, v in opcoes], **kw)
 
 
@@ -412,6 +414,7 @@ def abrir_menu_novo(app) -> None:
               lambda: abrir_lancamento(app, "receita")),
         opcao("SWAP_HORIZ_ROUNDED", t.AZUL, "Transferência", "Entre contas suas",
               lambda: abrir_transferencia(app)),
-        opcao("CREDIT_CARD_ROUNDED", "#14b8a6", "Compra no cartão", "Chega no passo 6", None, ativo=False),
+        opcao("CREDIT_CARD_ROUNDED", "#14b8a6", "Compra no cartão", "Sua, de outra pessoa ou dividida",
+              lambda: __import__("lastro.ui.formularios_cartao", fromlist=["x"]).abrir_compra(app)),
         opcao("HANDSHAKE_ROUNDED", "#a855f7", "Empréstimo (investimento)", "Chega no passo 7", None, ativo=False),
     ], spacing=8, tight=True), [ft.TextButton("Fechar", on_click=lambda e: app.page.pop_dialog())], largura=460))
