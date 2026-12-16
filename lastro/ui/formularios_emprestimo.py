@@ -518,7 +518,7 @@ def abrir_detalhe(app, emprestimo_id: int) -> None:
         app.recarregar()
 
     acoes = [ft.TextButton("Fechar", on_click=lambda ev: app.page.pop_dialog()),
-             t.botao_secundario(p, "Copiar cronograma", lambda ev: copiar(app, em.texto_acordo(con, emprestimo_id)),
+             t.botao_secundario(p, "Copiar cronograma", lambda ev: copiar(app, em.texto_acordo(con, emprestimo_id, marcar_novo=False)),
                                 "CONTENT_COPY_ROUNDED")]
     if ultimo:
         acoes.insert(1, t.botao_secundario(p, "Desfazer última ação", desfazer, "UNDO_ROUNDED"))

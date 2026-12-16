@@ -118,8 +118,13 @@ def test_renegociar(con, conta, bia):
 
 def test_texto_e_pontualidade(con, conta, bia):
     eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10", "2027-02-10"], 500, conta)
-    txt = em.texto_acordo(con, eid)
-    assert "EMP-2026-001" in txt and "10/01/2027" in txt
+    eid2 = em.criar(con, bia, 25000, "2026-12-16", ["2027-01-05"], 500, conta)
+    txt = em.texto_acordo(con, eid2, hoje="2026-12-16")
+    linhas = txt.split("\n")
+    assert linhas[0] == "Então ficamos assim:" and "EMP-" not in txt and "Total" not in txt
+    assert linhas[1].startswith("05/01/2027 - R$") and linhas[1].endswith(" Novo")
+    assert linhas[2].startswith("10/01/2027 - R$") and "Novo" not in linhas[2] and len(linhas) == 4
+    em.excluir(con, eid2)
     p = em.parcelas(con, eid)[0]
     em.receber(con, p.id, em.devido(con, p.id, "2027-01-15"), "2027-01-15", conta)
     pt = em.pontualidade(con, bia, "2027-03-01")

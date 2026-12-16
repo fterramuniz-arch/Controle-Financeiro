@@ -727,13 +727,22 @@ def serie_12m(con: sqlite3.Connection, ate: str | None = None) -> list[dict]:
 
 # ---------------------------------------------------------------- textos para WhatsApp
 
-def texto_acordo(con: sqlite3.Connection, emprestimo_id: int) -> str:
+def texto_acordo(con: sqlite3.Connection, emprestimo_id: int, marcar_novo: bool = True,
+                 hoje: str | None = None) -> str:
+    """Mensagem amigável: todas as parcelas em aberto da pessoa, por data; as deste empréstimo marcadas "Novo".
+    Parcela vencida aparece com o valor de hoje (já com o atraso)."""
     e = obter(con, emprestimo_id)
-    ps = parcelas(con, emprestimo_id)
-    linhas = [f"*Empréstimo {e.codigo}*", f"Valor: {brl(e.valor)} em {br(e.data)}",
-              f"{len(ps)} parcela(s):"]
-    linhas += [f"{br(p.vencimento)}: {brl(p.valor)}" for p in ps]
-    linhas.append(f"Total: {brl(sum(p.valor for p in ps))}")
+    h = hoje or hoje_iso()
+    taxas = {x.id: x.taxa_atraso for x in listar(con, e.pessoa_id)}
+    abertas = [p for x in taxas for p in parcelas(con, x, so_abertas=True) if p.saldo > 0]
+    abertas.sort(key=lambda p: (p.vencimento, p.emprestimo_id != emprestimo_id, p.numero))
+    linhas = ["Então ficamos assim:"]
+    for p in abertas:
+        valor = p.saldo + atraso(p, taxas[p.emprestimo_id], h)
+        extra = " (em atraso)" if p.dias_atraso(h) > 0 else ""
+        if marcar_novo and p.emprestimo_id == emprestimo_id:
+            extra += " Novo"
+        linhas.append(f"{br(p.vencimento)} - {brl(valor)}{extra}")
     return "\n".join(linhas)
 
 
