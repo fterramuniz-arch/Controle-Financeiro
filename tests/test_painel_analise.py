@@ -42,3 +42,35 @@ def test_analise_fala_do_mes(con):
     assert any("negativa" in f.texto for f in a.alertas)
     assert a.maiores[0][0] == "Mercado grande"
     assert len(a.comparacoes) == 4
+
+
+def test_serie_de_meses_passado_realizado_atual_e_futuro_planejado(con):
+    mes = mes_atual()
+    antes, depois = somar_meses(mes, -1), somar_meses(mes, 1)
+    conta = contas.salvar(con, contas.Conta(None, "Conta", "corrente", "", "#2563eb", 0, "2020-01-01"))
+    for m in (antes, mes, depois):
+        lanc.salvar(con, lanc.Item(None, "receita", "Salário", 500000, data_no_mes(m, 5), m == antes, conta))
+        lanc.salvar(con, lanc.Item(None, "despesa", "Aluguel", 200000, data_no_mes(m, 10), m == antes, conta))
+        lanc.salvar(con, lanc.Item(None, "despesa", "Esquecida", 30000, data_no_mes(m, 20), False, conta))
+    s = pn.serie_meses(con, antes, 3)
+    assert [x.fase for x in s] == ["passado", "atual", "futuro"]
+    # mês que passou: só o que foi efetivado (como fechou); a "Esquecida" não pagou e não entra
+    assert s[0].despesas == 200000 and s[0].balanco_recebido == 300000
+    # mês atual e futuro: planejado (tudo o que foi lançado)
+    assert s[1].despesas == 230000 and s[2].despesas == 230000
+    assert s[1].balanco_recebido == 270000
+    # média de 3 meses ignora meses zerados (antes de começar a usar o app)
+    assert pn.media_3m([s[0], s[0], s[0], s[1]], 3, lambda x: x.saidas) == 200000
+    vazio = pn.PontoMes("2000-01", "passado", 0, 0, 0, 0, 0)
+    assert pn.media_3m([vazio, vazio, s[0], s[1]], 3, lambda x: x.saidas) == 200000
+    assert pn.media_3m([vazio, vazio, vazio, s[1]], 3, lambda x: x.saidas) is None
+    assert pn.janela_hoje("2026-12") == "2026-06"
+
+
+def test_receitas_por_categoria(con):
+    mes = mes_atual()
+    conta = contas.salvar(con, contas.Conta(None, "Conta", "corrente", "", "#2563eb", 0, "2020-01-01"))
+    lanc.salvar(con, lanc.Item(None, "receita", "Salário", 500000, data_no_mes(mes, 5), False, conta))
+    lanc.salvar(con, lanc.Item(None, "receita", "Bico", 20000, data_no_mes(mes, 6), True, conta))
+    r = an.receitas_por_categoria(con, mes)
+    assert len(r) == 1 and r[0].atual == 520000 and r[0].id == an.OUTROS     # sem categoria: "Outros"

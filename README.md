@@ -41,3 +41,4 @@ python -m pytest        # roda os testes
 | 7 | Investimentos | pronto |
 | 8 | Dívidas e Patrimônio | pronto |
 | 9 | Painel completo e Análise | pronto |
+| 10 | Abas Despesas, Receitas e Balanço (gráficos de 12 meses) | pronto |

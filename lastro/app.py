@@ -25,6 +25,7 @@ from lastro.ui.tela_patrimonio import TelaPatrimonio
 from lastro.ui import formularios
 from lastro.ui.tela_em_construcao import TelaEmConstrucao
 from lastro.ui.tela_lancamentos import TelaLancamentos
+from lastro.ui.tela_fluxo import TelaBalanco, TelaDespesas, TelaReceitas
 from lastro.ui.tela_orcamento import TelaOrcamento
 from lastro.ui.tela_painel import TelaPainel
 
@@ -35,6 +36,9 @@ MENU = [
     ("painel", "Painel", "SPACE_DASHBOARD_ROUNDED", "#60a5fa", 0),
     ("analise", "Análise", "AUTO_AWESOME_ROUNDED", "#f472b6", 0),
     ("lancamentos", "Lançamentos", "RECEIPT_LONG_ROUNDED", "#38bdf8", 0),
+    ("despesas", "Despesas", "ARROW_CIRCLE_DOWN_ROUNDED", "#fb7185", 0),
+    ("receitas", "Receitas", "ARROW_CIRCLE_UP_ROUNDED", "#34d399", 0),
+    ("balanco", "Balanço", "SHOW_CHART_ROUNDED", "#93c5fd", 0),
     ("contas", "Contas", "ACCOUNT_BALANCE_ROUNDED", "#34d399", 0),
     ("cartoes", "Cartões e Pessoas", "CREDIT_CARD_ROUNDED", "#2dd4bf", 0),
     ("orcamento", "Orçamento", "TRACK_CHANGES_ROUNDED", "#fbbf24", 0),
@@ -225,6 +229,12 @@ class App:
             return TelaCategorias(self)
         if self.tela == "lancamentos":
             return TelaLancamentos(self)
+        if self.tela == "despesas":
+            return TelaDespesas(self)
+        if self.tela == "receitas":
+            return TelaReceitas(self)
+        if self.tela == "balanco":
+            return TelaBalanco(self)
         if self.tela == "investimentos":
             return TelaInvestimentos(self)
         if self.tela == "analise":

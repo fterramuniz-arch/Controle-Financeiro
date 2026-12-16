@@ -22,8 +22,10 @@ from lastro.dinheiro import brl
 
 OUTROS = -1
 DIVIDAS = -2
+INVESTIMENTOS = -3
 PSEUDO = {OUTROS: ("Outros (sem categoria)", "LABEL_ROUNDED", "#94a3b8"),
-          DIVIDAS: ("Parcelas de dívidas", "TRENDING_DOWN_ROUNDED", "#f97316")}
+          DIVIDAS: ("Parcelas de dívidas", "TRENDING_DOWN_ROUNDED", "#f97316"),
+          INVESTIMENTOS: ("Empréstimos recebidos", "HANDSHAKE_ROUNDED", "#a855f7")}
 
 
 @dataclass
@@ -371,3 +373,26 @@ def analisar(con: sqlite3.Connection, mes: str | None = None, hoje: str | None =
 
     return Analise(mes, veredito, cor, principais, rt, comparacoes(con, mes), cats, maiores_gastos(con, mes),
                    alertas, elogios, saude.nota, mes < (hoje or hoje_iso())[:7])
+
+
+# ---------------------------------------------------------------- receitas por categoria (aba Receitas)
+
+def receitas_por_categoria(con: sqlite3.Connection, mes: str) -> list[CategoriaMes]:
+    """De onde vem o dinheiro do mês (planejado: efetivado ou não), por categoria principal.
+    Os juros de empréstimos ficam de fora: eles aparecem no card "Juros do mês"."""
+    from lastro import lancamentos as lanc
+    raizes = _raizes(con)
+    info = {v[0]: v[1:] for v in raizes.values()}
+    tot: dict[int, int] = {}
+    for i in lanc.itens_do_mes(con, mes):
+        if i.tipo != "receita" or i.fora_balanco or i.ignorado or i.origem == "emprestimo_juros":
+            continue
+        chave = raizes[i.categoria_id][0] if i.categoria_id in raizes else (
+            INVESTIMENTOS if i.origem == "emprestimo" else OUTROS)
+        tot[chave] = tot.get(chave, 0) + i.valor
+    saida = []
+    for cid, valor in tot.items():
+        nome, icone, cor = info.get(cid, PSEUDO.get(cid, PSEUDO[OUTROS]))
+        saida.append(CategoriaMes(cid, nome, icone, cor, valor, 0))
+    saida.sort(key=lambda c: -c.atual)
+    return saida

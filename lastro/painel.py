@@ -270,3 +270,64 @@ def saude(con: sqlite3.Connection, mes: str | None = None) -> Saude:
         "Quanto o patrimônio cresceu contra 12 meses atrás (ou a foto mais antiga). Bom: 5% ou mais."
         if pct_pat is not None else "Aparece quando houver fotos de meses anteriores."))
     return s
+
+
+# ---------------------------------------------------------------- série de meses (abas Despesas, Receitas, Balanço)
+
+@dataclass
+class PontoMes:
+    """Um mês do gráfico, já com a regra combinada: mês que passou = realizado (como fechou no último dia);
+    mês atual e meses futuros = planejado."""
+    mes: str
+    fase: str                 # "passado", "atual" ou "futuro"
+    receitas: int
+    despesas: int
+    cartoes: int
+    juros_recebidos: int
+    juros_contratados: int
+
+    @property
+    def saidas(self) -> int:
+        return self.despesas + self.cartoes
+
+    @property
+    def balanco_recebido(self) -> int:
+        return self.receitas + self.juros_recebidos - self.saidas
+
+    @property
+    def balanco_contratado(self) -> int:
+        return self.receitas + self.juros_contratados - self.saidas
+
+    def juros(self, visao: str) -> int:
+        return self.juros_contratados if visao == "contratados" else self.juros_recebidos
+
+    def balanco(self, visao: str) -> int:
+        return self.balanco_contratado if visao == "contratados" else self.balanco_recebido
+
+
+def ponto_mes(con: sqlite3.Connection, mes: str, atual: str | None = None) -> PontoMes:
+    atual = atual or mes_atual()
+    b = balanco(con, mes)
+    if mes < atual:
+        return PontoMes(mes, "passado", b.receitas_real, b.despesas_real, b.cartoes_real, b.juros_rec_real,
+                        b.juros_contratado)
+    return PontoMes(mes, "atual" if mes == atual else "futuro", b.receitas_plan, b.despesas_plan, b.cartoes_plan,
+                    b.juros_rec_plan, b.juros_contratado)
+
+
+def serie_meses(con: sqlite3.Connection, inicio: str, n: int = 12, atual: str | None = None) -> list[PontoMes]:
+    return [ponto_mes(con, somar_meses(inicio, k), atual) for k in range(n)]
+
+
+def janela_hoje(atual: str | None = None) -> str:
+    """Início da janela de 12 meses que deixa o mês atual no meio (6 antes, 5 depois)."""
+    return somar_meses(atual or mes_atual(), -6)
+
+
+def media_3m(serie: list[PontoMes], indice: int, valor) -> int | None:
+    """Média dos 3 meses antes do mês `indice` (precisa de 3 meses antes dele na série).
+    Meses zerados (antes de começar a usar o app) não entram na conta."""
+    if indice < 3:
+        return None
+    vals = [v for v in (valor(x) for x in serie[indice - 3:indice]) if v]
+    return round(sum(vals) / len(vals)) if vals else None
