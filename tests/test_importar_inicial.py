@@ -51,3 +51,14 @@ def test_vencimento_ultimo_dia_usa_dia_util_e_cancelamento_tira_parcelas(con, tm
     assert ct.fatura(con, cid, "2027-01").total == 0
     assert ct.proxima_fatura(con, cid, "2027-01") is None
     assert ct.proxima_fatura(con, cid, "2026-11").mes == "2026-12"
+
+
+def test_importa_receitas_fixas(con, tmp_path):
+    from lastro import lancamentos as lanc
+    dados = {"receitas": [{"descricao": "Salário", "valor": 500000, "dia": 30, "mes_inicio": "2026-12",
+                           "categoria": "Salário"}]}
+    (tmp_path / "importar_r.json").write_text(json.dumps(dados), encoding="utf-8")
+    assert imp.verificar(con, tmp_path).startswith("1 receita")
+    for mes, dia in (("2026-12", "30"), ("2027-02", "28")):
+        itens = [i for i in lanc.itens_do_mes(con, mes) if i.descricao == "Salário"]
+        assert len(itens) == 1 and itens[0].valor == 500000 and itens[0].data[8:] == dia

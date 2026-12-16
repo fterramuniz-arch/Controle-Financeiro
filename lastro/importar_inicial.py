@@ -18,6 +18,9 @@ Faturas de cartão (compras já em andamento), no mesmo arquivo:
                            "donos": [{"pessoa": null, "valor_parcela": 38814}, {"pessoa": "Jack", "valor_parcela": 19407}],
                            "antecipadas": false, "fixo": false}]}]}
 "pessoa": null = a parte do Felipe. "antecipadas": true = todas as parcelas que faltam vieram nesta fatura.
+
+Receitas fixas (viram regra "todo mês"):
+{"receitas": [{"descricao": "Salário", "valor": 513429, "dia": 30, "mes_inicio": "2026-12", "categoria": "Salário"}]}
 """
 from __future__ import annotations
 
@@ -120,6 +123,21 @@ def importar_cartoes(con: sqlite3.Connection, dados: dict) -> int:
     return n
 
 
+def importar_receitas(con: sqlite3.Connection, dados: dict) -> int:
+    """Cria as receitas fixas como regras "todo mês" (provisionadas). Devolve quantas entraram."""
+    from lastro import lancamentos as lanc
+    from lastro.datas import data_no_mes
+    n = 0
+    for r in dados.get("receitas", []):
+        cat = con.execute("SELECT id FROM categorias WHERE nome = ? COLLATE NOCASE AND tipo = 'receita'",
+                          (r.get("categoria") or "",)).fetchone()
+        lanc.criar_repeticao(con, lanc.Item(None, "receita", r["descricao"], r["valor"],
+                                            data_no_mes(r["mes_inicio"], r["dia"]),
+                                            categoria_id=cat[0] if cat else None))
+        n += 1
+    return n
+
+
 def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
     """Procura o arquivo e importa. Devolve a frase para mostrar na tela (ou None)."""
     frases = []
@@ -132,9 +150,12 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
                 dados = json.loads(bruto.decode("utf-8"))
                 n_emp = importar_emprestimos(con, dados) if dados.get("emprestimos") else 0
                 n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
+                n_rec = importar_receitas(con, dados) if dados.get("receitas") else 0
                 gravar_config(con, "importacoes", ",".join(sorted(feitos | {assinatura})))
                 if n_emp:
                     frases.append(f"{n_emp} empréstimo(s) importado(s)")
+                if n_rec:
+                    frases.append(f"{n_rec} receita(s) fixa(s) importada(s)")
                 if n_cmp:
                     frases.append(f"{n_cmp} compra(s) de cartão importada(s) ou ajustada(s)")
             destino = arq.with_suffix(".importado")
