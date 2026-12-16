@@ -150,7 +150,11 @@ def importar_contas(con: sqlite3.Connection, dados: dict) -> int:
     from lastro import contas as cs
     n = 0
     for c in dados.get("contas", []):
-        if con.execute("SELECT 1 FROM contas WHERE nome = ? COLLATE NOCASE", (c["nome"],)).fetchone():
+        existe = con.execute("SELECT id FROM contas WHERE nome = ? COLLATE NOCASE", (c["nome"],)).fetchone()
+        if existe:
+            if c.get("saldo_hoje") is not None:  # acerta pelo banco (ajuste fora do balanço)
+                cs.conferir(con, existe[0], c["saldo_hoje"], c.get("data") or hoje_iso())
+                n += 1
             continue
         cs.salvar(con, cs.Conta(None, c["nome"], c.get("tipo", "corrente"), c.get("banco", c["nome"]),
                                 c.get("cor", "#2563eb"), c["saldo_inicial"], c["data_saldo_inicial"]))
@@ -197,7 +201,7 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
                 if n_emp:
                     frases.append(f"{n_emp} empréstimo(s) importado(s)")
                 if n_cta:
-                    frases.append(f"{n_cta} conta(s) criada(s)")
+                    frases.append(f"{n_cta} conta(s) criada(s) ou acertada(s)")
                 if n_div:
                     frases.append(f"{n_div} dívida(s) importada(s)")
                 if n_rec:
