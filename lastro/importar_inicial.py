@@ -105,6 +105,16 @@ def importar_cartoes(con: sqlite3.Connection, dados: dict) -> int:
                         con.execute("INSERT INTO antecipacoes (compra_id, a_partir, mes, desconto, passar_pessoa) "
                                     "VALUES (?, ?, ?, 0, 0)", (compra_id, x["parcela"] + 1, mes))
             n += 1
+        for x in c.get("cancelar", []):
+            # compra cancelada inteira no banco: as parcelas a partir de "a_partir" deixam de existir
+            r = con.execute("SELECT id FROM compras WHERE cartao_id = ? AND descricao = ? AND valor = ? "
+                            "AND mes_primeira = ? AND cancelada_mes IS NULL",
+                            (cid, x["descricao"], x["valor"], x["mes_primeira"])).fetchall()
+            if len(r) != 1:
+                raise ValueError(f"Não achei uma única compra para cancelar: {x['descricao']}")
+            with con:
+                con.execute("UPDATE compras SET cancelada_mes = ? WHERE id = ?", (x["a_partir"], r[0][0]))
+            n += 1
         if c.get("disponivel") is not None:
             ct.corrigir_limite(con, cid, c["disponivel"])
     return n
@@ -126,7 +136,7 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
                 if n_emp:
                     frases.append(f"{n_emp} empréstimo(s) importado(s)")
                 if n_cmp:
-                    frases.append(f"{n_cmp} compra(s) de cartão importada(s)")
+                    frases.append(f"{n_cmp} compra(s) de cartão importada(s) ou ajustada(s)")
             destino = arq.with_suffix(".importado")
             if destino.exists():
                 destino.unlink()

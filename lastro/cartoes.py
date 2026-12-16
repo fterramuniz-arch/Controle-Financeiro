@@ -17,7 +17,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import date
 
-from lastro.datas import data_no_mes, hoje_iso, mes_atual, mes_de, somar_meses
+from lastro.datas import data_no_mes, hoje_iso, mes_atual, mes_de, somar_meses, ultimo_dia_util
 
 TIPOS_COMPRA = {
     "compra": "Compra",
@@ -131,7 +131,19 @@ def data_fechamento(c: Cartao, mes: str) -> str:
 
 
 def data_vencimento(c: Cartao, mes: str) -> str:
+    """Vencimento 31 = "último dia do mês": o banco usa o último dia útil (dez/2026 vence 30/12)."""
+    if c.vencimento >= 31:
+        return ultimo_dia_util(mes)
     return data_no_mes(mes, c.vencimento)
+
+
+def proxima_fatura(con: sqlite3.Connection, cartao_id: int, mes: str, ate: int = 12) -> "Fatura | None":
+    """A primeira fatura com valor depois deste mês (para mostrar no lugar de "Sem fatura")."""
+    for k in range(1, ate + 1):
+        f = fatura(con, cartao_id, somar_meses(mes, k))
+        if f.situacao() != "Sem fatura":
+            return f
+    return None
 
 
 def fatura_aberta(c: Cartao, hoje: str | None = None) -> str:

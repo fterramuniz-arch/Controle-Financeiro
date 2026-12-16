@@ -5,7 +5,7 @@ import flet as ft
 from lastro import cartoes as ct
 from lastro import categorias as cat
 from lastro import pessoas as ps
-from lastro.datas import br, hoje_iso, mes_atual, mes_extenso, somar_meses
+from lastro.datas import MESES, br, hoje_iso, mes_atual, mes_extenso, somar_meses
 from lastro.dinheiro import brl
 from lastro.ui import formularios_cartao as fc
 from lastro.ui import tema as t
@@ -127,20 +127,20 @@ class TelaCartoes:
                             bgcolor=t.alfa(SITUACAO_COR.get(situacao, "#64748b"), 0.9), border_radius=999,
                             padding=ft.Padding.symmetric(horizontal=10, vertical=4))
         aberto = TelaCartoes.cartao_aberto == c.id
+        prox = ct.proxima_fatura(con, c.id, f.mes) if situacao == "Sem fatura" else None
         return ft.Container(ft.Column([
             ft.Row([ft.Row([ft.Icon(ft.Icons.CREDIT_CARD_ROUNDED, color=branco, size=22),
                             ft.Text(c.nome, size=17, weight=ft.FontWeight.W_800, color=branco),
                             ft.Text(f"•••• {c.final}" if c.final else "", size=12.5, color=suave)], spacing=8),
                     ft.Row([selo, menu], spacing=0)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            ft.Text(f"Fecha {br(f.fechamento)[:5]} · vence {br(f.vencimento)[:5]}", size=12, color=suave),
-            ft.Text(brl(max(0, f.total)), size=28, weight=ft.FontWeight.W_800, color=branco),
-            ft.Row([par("Sua parte", brl(f.parte_felipe)), par("Dos outros", brl(f.dos_outros)),
-                    par("Pago" if f.falta == 0 else "Falta", brl(f.pago if f.falta == 0 else f.falta))], spacing=8),
+            *self.valores_fatura(f, suave, branco, par),
             ft.Column([
                 ft.ProgressBar(value=usado, color=branco, bgcolor=t.alfa("#ffffff", 0.22), bar_height=7,
                                border_radius=999),
                 ft.Text(f"Disponível {brl(disp)} de {brl(c.limite)}", size=11.5, color=suave)], spacing=4),
-            ft.Row([acao("Fechar compras" if aberto else "Ver compras", "LIST_ALT_ROUNDED",
+            ft.Row([acao("Ver a próxima", "ARROW_FORWARD_ROUNDED", lambda e: self.ir_para(c.id, prox.mes))
+                    if prox else
+                    acao("Fechar compras" if aberto else "Ver compras", "LIST_ALT_ROUNDED",
                          lambda e: self.abrir_fatura(c.id)),
                     acao("Pagar", "PAYMENTS_ROUNDED", lambda e: fc.abrir_pagamento(app, c.id, TelaCartoes.mes))
                     if f.falta > 0 else ft.Container()], spacing=8),
@@ -423,6 +423,25 @@ class TelaCartoes:
     def ir_aba(self, aba: str) -> None:
         TelaCartoes.aba = aba
         TelaCartoes.pessoa_aberta = None
+        self.app.recarregar()
+
+    def valores_fatura(self, f: ct.Fatura, suave: str, branco: str, par) -> list[ft.Control]:
+        """Valor grande da fatura. Mês sem fatura: mostra a próxima em vez de R$ 0."""
+        prox = ct.proxima_fatura(self.app.con, f.cartao.id, f.mes) if f.situacao() == "Sem fatura" else None
+        if prox is None:
+            return [ft.Text(f"Fecha {br(f.fechamento)[:5]} · vence {br(f.vencimento)[:5]}", size=12, color=suave),
+                    ft.Text(brl(max(0, f.total)), size=28, weight=ft.FontWeight.W_800, color=branco),
+                    ft.Row([par("Sua parte", brl(f.parte_felipe)), par("Dos outros", brl(f.dos_outros)),
+                            par("Pago" if f.falta == 0 else "Falta", brl(f.pago if f.falta == 0 else f.falta))],
+                           spacing=8)]
+        nome = MESES[int(prox.mes[5:7]) - 1]
+        return [ft.Text(f"Nada neste mês · próxima: {nome}, vence {br(prox.vencimento)[:5]}", size=12, color=suave),
+                ft.Text(brl(max(0, prox.total)), size=28, weight=ft.FontWeight.W_800, color=branco),
+                ft.Row([par("Sua parte", brl(prox.parte_felipe)), par("Dos outros", brl(prox.dos_outros)),
+                        par("Fatura de", nome.capitalize())], spacing=8)]
+
+    def ir_para(self, cartao_id: int, mes: str) -> None:
+        TelaCartoes.mes, TelaCartoes.cartao_aberto = mes, cartao_id
         self.app.recarregar()
 
     def abrir_fatura(self, cartao_id: int) -> None:

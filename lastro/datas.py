@@ -91,3 +91,43 @@ def mes_extenso(mes: str) -> str:
 def dia_curto(iso: str) -> str:
     d = datetime.strptime(iso[:10], "%Y-%m-%d").date()
     return f"{DIAS[d.weekday()][:3]}, {d.day:02d}/{d.month:02d}"
+
+
+# ---------------------------------------------------------------- dias úteis (bancos)
+
+def _pascoa(ano: int) -> date:
+    a, b, c = ano % 19, ano // 100, ano % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes = (h + l - 7 * m + 114) // 31
+    dia = (h + l - 7 * m + 114) % 31 + 1
+    return date(ano, mes, dia)
+
+
+def feriados_bancarios(ano: int) -> set[date]:
+    """Dias sem expediente bancário no país: feriados nacionais, Carnaval, Sexta-feira Santa,
+    Corpus Christi e 31/12 (bancos não abrem ao público)."""
+    from datetime import timedelta
+    p = _pascoa(ano)
+    fixos = [(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25), (12, 31)]
+    moveis = [p - timedelta(days=48), p - timedelta(days=47), p - timedelta(days=2), p + timedelta(days=60)]
+    return {date(ano, m, d) for m, d in fixos} | set(moveis)
+
+
+def dia_util(iso: str) -> bool:
+    d = date.fromisoformat(iso[:10])
+    return d.weekday() < 5 and d not in feriados_bancarios(d.year)
+
+
+def ultimo_dia_util(mes: str) -> str:
+    """Último dia do mês em que o banco abre (ex.: dez/2026 -> 30/12, porque 31/12 não tem expediente)."""
+    from datetime import timedelta
+    d = date.fromisoformat(ultimo_dia(mes))
+    while not dia_util(d.isoformat()):
+        d -= timedelta(days=1)
+    return d.isoformat()

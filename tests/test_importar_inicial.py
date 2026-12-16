@@ -26,3 +26,28 @@ def test_importa_uma_vez_so_e_sem_mexer_nas_contas(con, tmp_path):
     assert imp.verificar(con, tmp_path) is None
     assert con.execute("SELECT count(*) FROM emprestimos").fetchone()[0] == 2
     assert imp.verificar(con, tmp_path) is None                                         # sem arquivo: nada
+
+
+def test_vencimento_ultimo_dia_usa_dia_util_e_cancelamento_tira_parcelas(con, tmp_path):
+    from lastro import cartoes as ct
+    from lastro.datas import ultimo_dia_util
+    assert ultimo_dia_util("2026-12") == "2026-12-30"   # 31/12 sem expediente bancário
+    assert ultimo_dia_util("2027-01") == "2027-01-29"   # 31/01/2027 é domingo
+    assert ultimo_dia_util("2027-02") == "2027-02-26"   # 28/02/2027 é domingo
+    base = {"nome": "Cartão X", "fechamento": 27, "vencimento": 31, "limite": 1000000, "mes_fatura": "2026-12"}
+    dados = {"cartoes": [dict(base, compras=[
+        {"descricao": "LOJA", "valor_parcela": 10000, "parcela": 1, "parcelas": 12}])]}
+    (tmp_path / "importar_a.json").write_text(json.dumps(dados), encoding="utf-8")
+    imp.verificar(con, tmp_path)
+    cid = ct.listar_cartoes(con)[0].id
+    assert ct.fatura(con, cid, "2026-12").vencimento == "2026-12-30"
+    assert ct.fatura(con, cid, "2027-03").vencimento == "2027-03-31"
+    assert ct.fatura(con, cid, "2027-01").total == 10000
+    cancelar = {"cartoes": [dict(base, compras=[], cancelar=[
+        {"descricao": "LOJA", "valor": 120000, "mes_primeira": "2026-12", "a_partir": "2027-01"}])]}
+    (tmp_path / "importar_b.json").write_text(json.dumps(cancelar), encoding="utf-8")
+    assert "ajustada" in imp.verificar(con, tmp_path)
+    assert ct.fatura(con, cid, "2026-12").total == 10000
+    assert ct.fatura(con, cid, "2027-01").total == 0
+    assert ct.proxima_fatura(con, cid, "2027-01") is None
+    assert ct.proxima_fatura(con, cid, "2026-11").mes == "2026-12"
