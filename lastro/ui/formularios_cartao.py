@@ -42,6 +42,9 @@ def _mostrar(app, titulo, conteudo, botao_texto, ao_salvar, icone="CHECK_ROUNDED
 
 
 def _coluna(*itens):
+    # "expand" dentro de uma coluna estica na vertical e deixa a janela enorme; a largura já vem do STRETCH
+    # (dentro de uma linha ele estica só na horizontal, que é o que se quer)
+    itens = tuple(ft.Row([i]) if getattr(i, "expand", None) else i for i in itens)
     return ft.Column(list(itens), spacing=12, tight=True, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
 

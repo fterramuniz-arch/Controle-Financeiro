@@ -416,5 +416,6 @@ def abrir_menu_novo(app) -> None:
               lambda: abrir_transferencia(app)),
         opcao("CREDIT_CARD_ROUNDED", "#14b8a6", "Compra no cartão", "Sua, de outra pessoa ou dividida",
               lambda: __import__("lastro.ui.formularios_cartao", fromlist=["x"]).abrir_compra(app)),
-        opcao("HANDSHAKE_ROUNDED", "#a855f7", "Empréstimo (investimento)", "Chega no passo 7", None, ativo=False),
+        opcao("HANDSHAKE_ROUNDED", "#a855f7", "Empréstimo (investimento)", "Dinheiro que você empresta com juros",
+              lambda: __import__("lastro.ui.formularios_emprestimo", fromlist=["x"]).abrir_emprestimo(app)),
     ], spacing=8, tight=True), [ft.TextButton("Fechar", on_click=lambda e: app.page.pop_dialog())], largura=460))

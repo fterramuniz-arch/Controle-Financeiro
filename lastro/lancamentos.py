@@ -430,7 +430,7 @@ def categoria_por_palavra(con: sqlite3.Connection, descricao: str) -> int | None
 
 
 def sem_categoria(con: sqlite3.Connection) -> int:
-    return con.execute("SELECT count(*) FROM lancamentos WHERE categoria_id IS NULL AND ignorado = 0").fetchone()[0]
+    return con.execute("SELECT count(*) FROM lancamentos WHERE categoria_id IS NULL AND ignorado = 0 AND origem IS NULL").fetchone()[0]
 
 
 # ---------------------------------------------------------------- totais

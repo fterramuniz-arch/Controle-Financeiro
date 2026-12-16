@@ -263,6 +263,66 @@ MIGRACOES: list[str] = [
         limpa TEXT NOT NULL
     );
     """,
+    # 4: investimentos (empréstimos com juros que o Felipe faz)
+    """
+    ALTER TABLE pessoas ADD COLUMN cpf TEXT NOT NULL DEFAULT '';
+    ALTER TABLE pessoas ADD COLUMN documento TEXT NOT NULL DEFAULT '';
+    ALTER TABLE pessoas ADD COLUMN endereco TEXT NOT NULL DEFAULT '';
+
+    CREATE TABLE emprestimos (
+        id INTEGER PRIMARY KEY,
+        codigo TEXT NOT NULL UNIQUE,
+        pessoa_id INTEGER NOT NULL REFERENCES pessoas(id),
+        valor INTEGER NOT NULL CHECK (valor > 0),
+        data TEXT NOT NULL,
+        taxa INTEGER NOT NULL,
+        taxa_atraso INTEGER NOT NULL DEFAULT 500,
+        frequencia TEXT NOT NULL DEFAULT 'mensal',
+        conta_id INTEGER REFERENCES contas(id),
+        situacao TEXT NOT NULL DEFAULT 'ativo',
+        origem_id INTEGER REFERENCES emprestimos(id),
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    CREATE INDEX idx_emprestimos_pessoa ON emprestimos(pessoa_id);
+
+    CREATE TABLE emprestimo_parcelas (
+        id INTEGER PRIMARY KEY,
+        emprestimo_id INTEGER NOT NULL REFERENCES emprestimos(id) ON DELETE CASCADE,
+        numero INTEGER NOT NULL,
+        vencimento TEXT NOT NULL,
+        capital INTEGER NOT NULL,
+        juros INTEGER NOT NULL,
+        pago_capital INTEGER NOT NULL DEFAULT 0,
+        pago_juros INTEGER NOT NULL DEFAULT 0,
+        desde TEXT,
+        situacao TEXT NOT NULL DEFAULT 'aberta',
+        quitada_em TEXT
+    );
+    CREATE INDEX idx_emp_parcelas ON emprestimo_parcelas(emprestimo_id);
+    CREATE INDEX idx_emp_parcelas_venc ON emprestimo_parcelas(vencimento);
+
+    CREATE TABLE emprestimo_eventos (
+        id INTEGER PRIMARY KEY,
+        emprestimo_id INTEGER NOT NULL REFERENCES emprestimos(id) ON DELETE CASCADE,
+        tipo TEXT NOT NULL,
+        data TEXT NOT NULL,
+        descricao TEXT NOT NULL DEFAULT '',
+        contratado INTEGER NOT NULL DEFAULT 0,
+        recebido_juros INTEGER NOT NULL DEFAULT 0,
+        recebido_capital INTEGER NOT NULL DEFAULT 0,
+        atraso INTEGER NOT NULL DEFAULT 0,
+        extra INTEGER NOT NULL DEFAULT 0,
+        carteira INTEGER NOT NULL DEFAULT 0,
+        parcela_id INTEGER,
+        conta_id INTEGER REFERENCES contas(id),
+        antes TEXT NOT NULL DEFAULT '',
+        desfeito INTEGER NOT NULL DEFAULT 0,
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    CREATE INDEX idx_emp_eventos ON emprestimo_eventos(emprestimo_id);
+    CREATE INDEX idx_emp_eventos_data ON emprestimo_eventos(data);
+    """,
 ]
 
 

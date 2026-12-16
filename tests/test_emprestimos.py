@@ -1,0 +1,127 @@
+import pytest
+
+from lastro import contas, lancamentos as lanc
+from lastro import emprestimos as em
+from lastro import pessoas as ps
+
+
+@pytest.fixture
+def conta(con):
+    return contas.salvar(con, contas.Conta(None, "Conta", "corrente", "", "#2563eb", 500000, "2026-12-01"))
+
+
+@pytest.fixture
+def bia(con):
+    return ps.criar_rapido(con, "Bia")
+
+
+def test_regras_do_calculo():
+    # exemplos do Felipe: R$ 1.000 a 5% em 10/12/2026
+    um_mes = em.calcular(100000, "2026-12-10", ["2027-01-10"], 500)
+    assert [x.valor for x in um_mes] == [105000]                      # 1 mês = 5% redondo
+    dois_meses = em.calcular(100000, "2026-12-10", ["2027-02-10"], 500)
+    assert [x.valor for x in dois_meses] == [111600]                  # tabela de cheque
+    tres = em.calcular(100000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500)
+    assert [x.valor for x in tres] == [37200] * 3
+    assert sum(x.capital for x in tres) == 100000 and sum(x.juros for x in tres) == 11600
+    combinada = em.calcular(100000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500, 38000)
+    assert sum(x.juros for x in combinada) == 14000
+    with pytest.raises(ValueError):
+        em.calcular(100000, "2026-12-10", ["2026-12-01"], 500)
+    assert em.vencimentos_sugeridos("2027-01-31", 3) == ["2027-01-31", "2027-02-28", "2027-03-31"]
+    assert em.para_taxa("5,5%") == 550 and em.taxa_texto(550) == "5,5%"
+
+
+def test_criar_receber_em_dia_e_numeros(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500, conta)
+    e = em.obter(con, eid)
+    assert e.codigo == "EMP-2026-001"
+    assert contas.saldo(con, conta) == 400000                    # saiu da conta
+    assert em.juros_contratados(con, "2026-12") == 11600
+    assert em.carteira(con) == 111600
+    p1 = em.parcelas(con, eid)[0]
+    em.receber(con, p1.id, 37200, "2027-01-10", conta)
+    assert em.juros_recebidos(con, "2027-01") == p1.juros
+    assert em.recebido_no_mes(con, "2027-01") == 37200
+    assert em.carteira(con) == 74400
+    assert contas.saldo(con, conta) == 437200
+    # só os juros entram no balanço do mês
+    t = lanc.totais(lanc.itens_do_mes(con, "2027-01"))
+    assert t.receitas_efetivadas == p1.juros
+    assert em.pontualidade(con, bia).em_dia == 1
+
+
+def test_atraso_parcial_e_a_mais(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)   # 1.050 em 10/01
+    p = em.parcelas(con, eid)[0]
+    # 10 dias de atraso: 1.050 × 5%/30 × 10 = 17,50 -> devido arredonda para 1.068
+    assert em.devido(con, p.id, "2027-01-20") == 106800
+    em.receber(con, p.id, 50000, "2027-01-20", conta)                 # parcial
+    p = em.parcelas(con, eid)[0]
+    assert p.saldo == 106800 - 50000 and p.desde == "2027-01-20"
+    assert em.juros_contratados(con, "2027-01") == 1800               # o atraso vira contratado no recebimento
+    # o atraso volta a correr só sobre o saldo, a partir do pagamento
+    assert em.devido(con, p.id, "2027-01-30") == em.para_cima_real(56800 + 56800 * 5 * 10 / 3000)
+    devido = em.devido(con, p.id, "2027-01-30")
+    em.receber(con, p.id, devido + 1000, "2027-01-30", conta)          # pagou 10 a mais = juros extra
+    e = em.obter(con, eid)
+    assert e.situacao == "quitado"
+    assert em.carteira(con) == 0
+    total_recebido = 50000 + devido + 1000
+    assert em.juros_recebidos(con, "2027-01") == total_recebido - 100000
+    assert em.juros_contratados(con, "2026-12", "2027-01") == total_recebido - 100000
+
+
+def test_antecipar_prorrogar_perdoar_e_desfazer(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500, conta)
+    ps_ = em.parcelas(con, eid)
+    # prorroga a 1ª um mês com juros agora: 5% de 372 = 18,60 -> 19
+    em.prorrogar(con, ps_[0].id, "2027-02-10", "agora", "2027-01-10", conta)
+    assert em.juros_recebidos(con, "2027-01") == 1900 and em.juros_contratados(con, "2027-01") == 1900
+    assert em.parcelas(con, eid)[0].vencimento == "2027-02-10"
+    # desfazer volta tudo, inclusive o dinheiro na conta
+    em.desfazer_ultimo(con, eid)
+    assert em.juros_recebidos(con, "2027-01") == 0 and em.parcelas(con, eid)[0].vencimento == "2027-01-10"
+    assert contas.saldo(con, conta) == 400000
+    # antecipa as 2 próximas em 10/01 a 3%
+    escolhidas, valor, renuncia = em.calcular_antecipacao(con, eid, 2, 300, "2027-01-10")
+    assert [p.numero for p in escolhidas] == [2, 3] and valor + renuncia == 74400
+    em.antecipar(con, eid, 2, 300, "2027-01-10", conta)
+    assert em.juros_contratados(con, "2027-01") == -renuncia
+    assert em.carteira(con) == 37200
+    # perdoa o resto
+    em.perdoar(con, eid, "2027-02-01")
+    assert em.carteira(con) == 0 and em.obter(con, eid).situacao == "perdoado"
+    em.desfazer_ultimo(con, eid)
+    assert em.carteira(con) == 37200 and em.obter(con, eid).situacao == "ativo"
+
+
+def test_renegociar(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)
+    saldo, atr, capital = em.saldo_para_renegociar(con, eid, "2027-02-10")
+    assert saldo == 105000 and capital == 100000 and atr > 0
+    novo = em.renegociar(con, eid, "2027-02-10", ["2027-03-10", "2027-04-10"], 500)
+    assert em.obter(con, eid).situacao == "renegociado"
+    total = sum(p.valor for p in em.parcelas(con, novo))
+    assert em.carteira(con) == total
+    # contratado na data = atraso + acréscimo
+    assert em.juros_contratados(con, "2027-02") == total - saldo
+    # juros primeiro: a 1ª parcela nova é toda juros enquanto houver juros
+    p1 = em.parcelas(con, novo)[0]
+    assert p1.juros == min(p1.valor, total - capital)
+    with pytest.raises(ValueError):
+        em.excluir(con, novo)
+    em.desfazer_ultimo(con, eid)
+    assert em.obter(con, eid).situacao == "ativo" and em.carteira(con) == 105000
+    assert len(em.listar(con)) == 1
+
+
+def test_texto_e_pontualidade(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10", "2027-02-10"], 500, conta)
+    txt = em.texto_acordo(con, eid)
+    assert "EMP-2026-001" in txt and "10/01/2027" in txt
+    p = em.parcelas(con, eid)[0]
+    em.receber(con, p.id, em.devido(con, p.id, "2027-01-15"), "2027-01-15", conta)
+    pt = em.pontualidade(con, bia, "2027-03-01")
+    assert pt.pagas == 1 and pt.em_dia == 0 and pt.em_atraso_agora == 1
+    assert em.deve_total(con, bia) == em.parcelas(con, eid)[1].valor

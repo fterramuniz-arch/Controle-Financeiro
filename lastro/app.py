@@ -18,6 +18,7 @@ from lastro.ui.tela_categorias import TelaCategorias
 from lastro.ui.tela_configuracoes import TelaConfiguracoes
 from lastro.ui.tela_contas import TelaContas
 from lastro.ui.tela_importar import TelaImportar
+from lastro.ui.tela_investimentos import TelaInvestimentos
 from lastro.ui import formularios
 from lastro.ui.tela_em_construcao import TelaEmConstrucao
 from lastro.ui.tela_lancamentos import TelaLancamentos
@@ -43,7 +44,6 @@ MENU = [
 
 EM_CONSTRUCAO = {
     "analise": (9, "A Análise vai conversar com você sobre o mês: veredito, ritmo de gastos, alertas e elogios."),
-    "investimentos": (7, "Seus empréstimos com juros: carteira, agenda do mês, juros contratados e recebidos."),
     "dividas": (8, "Financiamentos, consórcio e dívidas de família, com a evolução de cada uma."),
     "patrimonio": (8, "Tudo o que você tem menos tudo o que deve, com a foto do 1º e do último dia do mês."),
 }
@@ -216,6 +216,8 @@ class App:
             return TelaCategorias(self)
         if self.tela == "lancamentos":
             return TelaLancamentos(self)
+        if self.tela == "investimentos":
+            return TelaInvestimentos(self)
         if self.tela == "importar":
             return TelaImportar(self)
         if self.tela == "orcamento":

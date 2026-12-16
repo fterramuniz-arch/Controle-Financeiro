@@ -24,6 +24,20 @@ def seletor_mes(app, mes: str, ao_mudar) -> ft.Container:
     ], spacing=0, tight=True), bgcolor=p.card, border_radius=999, padding=2)
 
 
+MODULOS_ORIGEM = {
+    "fatura": ("cartoes", "Ver em Cartões e Pessoas"),
+    "pessoa": ("cartoes", "Ver em Cartões e Pessoas"),
+    "emprestimo": ("investimentos", "Ver em Investimentos"),
+    "emprestimo_juros": ("investimentos", "Ver em Investimentos"),
+}
+
+ORIGEM_VISUAL = {
+    "pessoa": ("Pessoas", "GROUP_ROUNDED", "#14b8a6"),
+    "emprestimo": ("Investimentos", "HANDSHAKE_ROUNDED", "#a855f7"),
+    "fatura": ("Cartão", "CREDIT_CARD_ROUNDED", "#14b8a6"),
+}
+
+
 class TelaLancamentos:
     mes = mes_atual()
     tipo = "todos"
@@ -207,6 +221,8 @@ class TelaLancamentos:
         if i.origem == "fatura_resumo":
             return self.linha_fatura(i)
         nome_cat, icone, cor, pai = cats.get(i.categoria_id, ("Sem categoria", "LABEL_ROUNDED", "#94a3b8", None))
+        if i.categoria_id is None and i.origem in ORIGEM_VISUAL:
+            nome_cat, icone, cor = ORIGEM_VISUAL[i.origem]
         if pai and pai in cats:
             nome_cat = f"{cats[pai][0]} › {nome_cat}"
         selos: list[ft.Control] = []
@@ -233,6 +249,11 @@ class TelaLancamentos:
                                           on_click=lambda e: self.excluir(i, forcar="proximos")))
         acoes.append(ft.PopupMenuItem(content=ft.Text("Excluir"), icon=ft.Icons.DELETE_ROUNDED,
                                       on_click=lambda e: self.excluir(i)))
+        if i.origem in MODULOS_ORIGEM:
+            # nasceu em outro módulo: muda-se por lá, para não desencontrar os números
+            destino, rotulo = MODULOS_ORIGEM[i.origem]
+            acoes = [ft.PopupMenuItem(content=ft.Text(rotulo), icon=ft.Icons.OPEN_IN_NEW_ROUNDED,
+                                      on_click=lambda e: self.app.ir(destino))]
         botao = ft.Container(
             ft.Text("Efetivar" if i.tipo == "despesa" else "Receber", size=12.5, weight=ft.FontWeight.W_700,
                     color=t.VERDE),
