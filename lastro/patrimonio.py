@@ -207,7 +207,9 @@ def registrar_foto(con: sqlite3.Connection, r: Retrato | None = None, hoje: str 
     r = r or retrato(con)
     h = hoje or hoje_iso()
     mes = h[:7]
-    detalhe = json.dumps({g.nome: g.total for g in r.ativos + r.passivos}, ensure_ascii=False)
+    from lastro.painel import foto_cartao
+    detalhe = json.dumps({"grupos": {g.nome: g.total for g in r.ativos + r.passivos}, "cartao": foto_cartao(con)},
+                         ensure_ascii=False)
     with con:
         con.execute("INSERT OR IGNORE INTO patrimonio_fotos (mes, momento, data, ativos, passivos, detalhe) "
                     "VALUES (?, 'inicio', ?, ?, ?, ?)", (mes, h, r.total_ativos, r.total_passivos, detalhe))
@@ -261,9 +263,11 @@ def variacao_mes_anterior(con: sqlite3.Connection, liquido: int, mes: str | None
 def variacao_12m(con: sqlite3.Connection, liquido: int) -> int | None:
     """Para a saúde financeira: quanto o patrimônio mudou contra 12 meses atrás (ou a foto mais antiga)."""
     alvo = somar_meses(mes_atual(), -12)
-    r = con.execute("SELECT ativos - passivos FROM patrimonio_fotos WHERE mes >= ? ORDER BY mes, momento DESC "
+    r = con.execute("SELECT ativos - passivos, mes FROM patrimonio_fotos WHERE mes >= ? ORDER BY mes, momento DESC "
                     "LIMIT 1", (alvo,)).fetchone()
-    return None if r is None else liquido - r[0]
+    if r is None or r[1] >= mes_atual():
+        return None               # só fotos deste mês: ainda não dá para comparar
+    return liquido - r[0]
 
 
 # ---------------------------------------------------------------- meta

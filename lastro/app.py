@@ -20,6 +20,7 @@ from lastro.ui.tela_contas import TelaContas
 from lastro.ui.tela_importar import TelaImportar
 from lastro.ui.tela_investimentos import TelaInvestimentos
 from lastro.ui.tela_dividas import TelaDividas
+from lastro.ui.tela_analise import TelaAnalise
 from lastro.ui.tela_patrimonio import TelaPatrimonio
 from lastro.ui import formularios
 from lastro.ui.tela_em_construcao import TelaEmConstrucao
@@ -45,7 +46,6 @@ MENU = [
 ]
 
 EM_CONSTRUCAO = {
-    "analise": (9, "A Análise vai conversar com você sobre o mês: veredito, ritmo de gastos, alertas e elogios."),
 }
 
 
@@ -227,6 +227,8 @@ class App:
             return TelaLancamentos(self)
         if self.tela == "investimentos":
             return TelaInvestimentos(self)
+        if self.tela == "analise":
+            return TelaAnalise(self)
         if self.tela == "dividas":
             return TelaDividas(self)
         if self.tela == "patrimonio":
