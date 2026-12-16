@@ -66,3 +66,18 @@ def test_importa_receitas_fixas(con, tmp_path):
         assert len(itens) == 1 and itens[0].valor == 500000 and itens[0].data[8:] == dia
     net = [i for i in lanc.itens_do_mes(con, "2027-01") if i.descricao == "Internet"]
     assert net[0].tipo == "despesa" and net[0].categoria_id is not None
+
+
+def test_importa_divida_com_bem(con, tmp_path):
+    from lastro import dividas as dv
+    from lastro import patrimonio as pt
+    dados = {"dividas": [{"nome": "Casa", "tipo": "financiamento", "saldo_inicial": 39200000, "data_saldo": "2026-12-16",
+                          "sistema": "sac", "taxa": 7890, "parcelas_totais": 420, "parcelas_pagas": 28, "dia": 5,
+                          "encargos": 7108,
+                          "bem": {"nome": "Casa", "tipo": "imovel", "valor": 50000000, "data_avaliacao": "2026-12-16"}}]}
+    (tmp_path / "importar_d.json").write_text(json.dumps(dados), encoding="utf-8")
+    assert imp.verificar(con, tmp_path).startswith("1 dívida")
+    d = dv.listar(con)[0]
+    p = dv.proxima_parcela(con, d)
+    assert p.amortizacao == 100000 and p.juros == round(39200000 * 0.00789) and p.encargos == 7108
+    assert pt.listar_bens(con)[0].divida_id == d.id

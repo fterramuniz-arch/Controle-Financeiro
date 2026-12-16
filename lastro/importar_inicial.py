@@ -22,6 +22,11 @@ Faturas de cartão (compras já em andamento), no mesmo arquivo:
 Receitas fixas (viram regra "todo mês"):
 {"receitas": [{"descricao": "Salário", "valor": 513429, "dia": 30, "mes_inicio": "2026-12", "categoria": "Salário"}],
  "despesas": [mesmo formato]}
+
+Dívidas (campos da classe Divida; "bem" opcional vira patrimônio ligado à dívida):
+{"dividas": [{"nome": "Financiamento da casa", "tipo": "financiamento", "saldo_inicial": 100000, "data_saldo": "2026-12-16",
+              "sistema": "sac", "taxa": 7890, "parcelas_totais": 420, "parcelas_pagas": 28, "dia": 5,
+              "bem": {"nome": "Casa", "tipo": "imovel", "valor": 5910000, "data_avaliacao": "2026-12-16"}}]}
 """
 from __future__ import annotations
 
@@ -140,6 +145,23 @@ def importar_receitas(con: sqlite3.Connection, dados: dict) -> int:
     return n
 
 
+def importar_dividas(con: sqlite3.Connection, dados: dict) -> int:
+    """Cria dívidas (financiamento, consórcio...) e o bem ligado, se vier. Devolve quantas entraram."""
+    from lastro import dividas as dv
+    from lastro import patrimonio as pt
+    n = 0
+    for x in dados.get("dividas", []):
+        campos = {k: v for k, v in x.items() if k != "bem"}
+        d = dv.Divida(None, **campos)
+        did = dv.salvar(con, d)
+        b = x.get("bem")
+        if b:
+            pt.salvar_bem(con, pt.Bem(None, b["nome"], b["tipo"], b["valor"], b["data_avaliacao"],
+                                      b.get("depreciacao", 0), did, obs=b.get("obs", "")))
+        n += 1
+    return n
+
+
 def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
     """Procura o arquivo e importa. Devolve a frase para mostrar na tela (ou None)."""
     frases = []
@@ -152,10 +174,13 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
                 dados = json.loads(bruto.decode("utf-8"))
                 n_emp = importar_emprestimos(con, dados) if dados.get("emprestimos") else 0
                 n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
+                n_div = importar_dividas(con, dados) if dados.get("dividas") else 0
                 n_rec = importar_receitas(con, dados) if dados.get("receitas") or dados.get("despesas") else 0
                 gravar_config(con, "importacoes", ",".join(sorted(feitos | {assinatura})))
                 if n_emp:
                     frases.append(f"{n_emp} empréstimo(s) importado(s)")
+                if n_div:
+                    frases.append(f"{n_div} dívida(s) importada(s)")
                 if n_rec:
                     frases.append(f"{n_rec} lançamento(s) fixo(s) importado(s)")
                 if n_cmp:
