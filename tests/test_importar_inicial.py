@@ -56,9 +56,13 @@ def test_vencimento_ultimo_dia_usa_dia_util_e_cancelamento_tira_parcelas(con, tm
 def test_importa_receitas_fixas(con, tmp_path):
     from lastro import lancamentos as lanc
     dados = {"receitas": [{"descricao": "Salário", "valor": 500000, "dia": 30, "mes_inicio": "2026-12",
-                           "categoria": "Salário"}]}
+                           "categoria": "Salário"}],
+             "despesas": [{"descricao": "Internet", "valor": 9990, "dia": 15, "mes_inicio": "2026-12",
+                           "categoria": "Internet"}]}
     (tmp_path / "importar_r.json").write_text(json.dumps(dados), encoding="utf-8")
-    assert imp.verificar(con, tmp_path).startswith("1 receita")
+    assert imp.verificar(con, tmp_path).startswith("2 lançamento")
     for mes, dia in (("2026-12", "30"), ("2027-02", "28")):
         itens = [i for i in lanc.itens_do_mes(con, mes) if i.descricao == "Salário"]
         assert len(itens) == 1 and itens[0].valor == 500000 and itens[0].data[8:] == dia
+    net = [i for i in lanc.itens_do_mes(con, "2027-01") if i.descricao == "Internet"]
+    assert net[0].tipo == "despesa" and net[0].categoria_id is not None
