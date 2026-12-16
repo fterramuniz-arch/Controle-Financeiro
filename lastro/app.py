@@ -72,7 +72,11 @@ class App:
         page.on_platform_brightness_change = lambda e: self.montar()
         page.on_resize = None
         self._foto_patrimonio()
+        from lastro import importar_inicial
+        aviso_importacao = importar_inicial.verificar(self.con)
         self.montar()
+        if aviso_importacao:
+            t.aviso(page, aviso_importacao, erro=aviso_importacao.startswith("Não"))
 
     def _foto_patrimonio(self) -> None:
         """Foto do patrimônio do mês (início e fim), tirada sempre que o app abre."""

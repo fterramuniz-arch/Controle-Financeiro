@@ -5,3 +5,5 @@ __pycache__/
 *.db-journal
 build/
 .pytest_cache/
+importar_*.json
+importar_*.importado
