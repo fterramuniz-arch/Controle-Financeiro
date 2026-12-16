@@ -323,6 +323,72 @@ MIGRACOES: list[str] = [
     CREATE INDEX idx_emp_eventos ON emprestimo_eventos(emprestimo_id);
     CREATE INDEX idx_emp_eventos_data ON emprestimo_eventos(data);
     """,
+    # 5: dívidas e patrimônio
+    """
+    CREATE TABLE dividas (
+        id INTEGER PRIMARY KEY,
+        nome TEXT NOT NULL,
+        credor TEXT NOT NULL DEFAULT '',
+        tipo TEXT NOT NULL,
+        sistema TEXT NOT NULL DEFAULT 'price',
+        valor_original INTEGER NOT NULL DEFAULT 0,
+        data_inicio TEXT,
+        saldo_inicial INTEGER NOT NULL,
+        data_saldo TEXT NOT NULL,
+        taxa INTEGER NOT NULL DEFAULT 0,
+        parcelas_totais INTEGER NOT NULL DEFAULT 0,
+        parcelas_pagas INTEGER NOT NULL DEFAULT 0,
+        valor_parcela INTEGER NOT NULL DEFAULT 0,
+        dia INTEGER NOT NULL DEFAULT 10,
+        encargos INTEGER NOT NULL DEFAULT 0,
+        entra_balanco INTEGER NOT NULL DEFAULT 1,
+        conta_id INTEGER REFERENCES contas(id),
+        carta INTEGER NOT NULL DEFAULT 0,
+        ja_pago INTEGER NOT NULL DEFAULT 0,
+        contemplado INTEGER NOT NULL DEFAULT 0,
+        ativa INTEGER NOT NULL DEFAULT 1,
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE divida_movimentos (
+        id INTEGER PRIMARY KEY,
+        divida_id INTEGER NOT NULL REFERENCES dividas(id) ON DELETE CASCADE,
+        tipo TEXT NOT NULL,
+        data TEXT NOT NULL,
+        valor INTEGER NOT NULL DEFAULT 0,
+        juros INTEGER NOT NULL DEFAULT 0,
+        amortizacao INTEGER NOT NULL DEFAULT 0,
+        encargos INTEGER NOT NULL DEFAULT 0,
+        saldo INTEGER NOT NULL,
+        conta_id INTEGER REFERENCES contas(id),
+        obs TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    CREATE INDEX idx_divida_mov ON divida_movimentos(divida_id, data);
+
+    CREATE TABLE bens (
+        id INTEGER PRIMARY KEY,
+        nome TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        valor INTEGER NOT NULL,
+        data_avaliacao TEXT NOT NULL,
+        depreciacao INTEGER NOT NULL DEFAULT 0,
+        divida_id INTEGER REFERENCES dividas(id) ON DELETE SET NULL,
+        ativo INTEGER NOT NULL DEFAULT 1,
+        obs TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE patrimonio_fotos (
+        mes TEXT NOT NULL,
+        momento TEXT NOT NULL,
+        data TEXT NOT NULL,
+        ativos INTEGER NOT NULL,
+        passivos INTEGER NOT NULL,
+        detalhe TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (mes, momento)
+    );
+    """,
 ]
 
 

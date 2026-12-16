@@ -39,5 +39,5 @@ python -m pytest        # roda os testes
 | 5 | Lançamentos, transferências, conferência e Orçamento | pronto |
 | 6 | Cartões, Pessoas e importação de faturas | pronto |
 | 7 | Investimentos | pronto |
-| 8 | Dívidas e Patrimônio | a fazer |
+| 8 | Dívidas e Patrimônio | pronto |
 | 9 | Painel completo e Análise | a fazer |

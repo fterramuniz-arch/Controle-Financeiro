@@ -15,7 +15,7 @@ PASSOS = [
     ("Lançamentos, transferências e Orçamento", True),
     ("Cartões, Pessoas e importação de faturas", True),
     ("Investimentos", True),
-    ("Dívidas e Patrimônio", False),
+    ("Dívidas e Patrimônio", True),
     ("Painel completo e Análise", False),
 ]
 
@@ -88,7 +88,7 @@ class TelaPainel:
                                border_radius=999, bar_height=12),
                 ft.Text("O Painel completo, com balanço do mês, investimentos, faturas, saúde financeira e "
                         "saldo por mês, fica pronto no último passo. Contas, categorias, lançamentos, orçamento, "
-                        "cartões, pessoas, importação de faturas e investimentos já funcionam.", color=p.texto_2, size=13.5),
+                        "cartões, pessoas, importação, investimentos, dívidas e patrimônio já funcionam.", color=p.texto_2, size=13.5),
                 ft.Column(linhas, spacing=6),
             ], spacing=14)),
         ], spacing=20)

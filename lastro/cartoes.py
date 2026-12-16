@@ -659,8 +659,10 @@ def itens_por_categoria(con: sqlite3.Connection, mes: str):
 
 def itens_do_mes_com_cartoes(con: sqlite3.Connection, mes: str):
     """Lançamentos do mês + a sua parte das faturas (os pagamentos de fatura ficam só no extrato da conta)."""
+    from lastro import dividas
     from lastro import lancamentos as lanc
-    return [i for i in lanc.itens_do_mes(con, mes) if i.origem != "fatura"] + itens_balanco(con, mes)
+    return ([i for i in lanc.itens_do_mes(con, mes) if i.origem != "fatura"] + itens_balanco(con, mes)
+            + dividas.itens_previstos(con, mes))
 
 
 def dias_ate(data: str, hoje: str | None = None) -> int:

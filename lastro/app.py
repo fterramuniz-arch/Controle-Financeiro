@@ -19,6 +19,8 @@ from lastro.ui.tela_configuracoes import TelaConfiguracoes
 from lastro.ui.tela_contas import TelaContas
 from lastro.ui.tela_importar import TelaImportar
 from lastro.ui.tela_investimentos import TelaInvestimentos
+from lastro.ui.tela_dividas import TelaDividas
+from lastro.ui.tela_patrimonio import TelaPatrimonio
 from lastro.ui import formularios
 from lastro.ui.tela_em_construcao import TelaEmConstrucao
 from lastro.ui.tela_lancamentos import TelaLancamentos
@@ -44,8 +46,6 @@ MENU = [
 
 EM_CONSTRUCAO = {
     "analise": (9, "A Análise vai conversar com você sobre o mês: veredito, ritmo de gastos, alertas e elogios."),
-    "dividas": (8, "Financiamentos, consórcio e dívidas de família, com a evolução de cada uma."),
-    "patrimonio": (8, "Tudo o que você tem menos tudo o que deve, com a foto do 1º e do último dia do mês."),
 }
 
 
@@ -67,7 +67,16 @@ class App:
         page.window.maximized = True
         page.on_platform_brightness_change = lambda e: self.montar()
         page.on_resize = None
+        self._foto_patrimonio()
         self.montar()
+
+    def _foto_patrimonio(self) -> None:
+        """Foto do patrimônio do mês (início e fim), tirada sempre que o app abre."""
+        try:
+            from lastro import patrimonio
+            patrimonio.registrar_foto(self.con)
+        except Exception:
+            logging.exception("foto do patrimônio")
 
     # ----- tema -----
     @property
@@ -218,6 +227,10 @@ class App:
             return TelaLancamentos(self)
         if self.tela == "investimentos":
             return TelaInvestimentos(self)
+        if self.tela == "dividas":
+            return TelaDividas(self)
+        if self.tela == "patrimonio":
+            return TelaPatrimonio(self)
         if self.tela == "importar":
             return TelaImportar(self)
         if self.tela == "orcamento":

@@ -29,12 +29,16 @@ MODULOS_ORIGEM = {
     "pessoa": ("cartoes", "Ver em Cartões e Pessoas"),
     "emprestimo": ("investimentos", "Ver em Investimentos"),
     "emprestimo_juros": ("investimentos", "Ver em Investimentos"),
+    "divida": ("dividas", "Ver em Dívidas"),
+    "divida_prevista": ("dividas", "Ver em Dívidas"),
 }
 
 ORIGEM_VISUAL = {
     "pessoa": ("Pessoas", "GROUP_ROUNDED", "#14b8a6"),
     "emprestimo": ("Investimentos", "HANDSHAKE_ROUNDED", "#a855f7"),
     "fatura": ("Cartão", "CREDIT_CARD_ROUNDED", "#14b8a6"),
+    "divida": ("Dívidas", "TRENDING_DOWN_ROUNDED", "#f97316"),
+    "divida_prevista": ("Dívidas", "TRENDING_DOWN_ROUNDED", "#f97316"),
 }
 
 
@@ -235,9 +239,10 @@ class TelaLancamentos:
         situacao = {"efetivado": ("Efetivado", t.VERDE), "provisionado": ("Provisionado", "#64748b"),
                     "atrasado": ("Atrasado", t.VERMELHO)}[i.situacao]
         chave = self._chave(i)
+        so_modulo = i.origem == "divida_prevista"
         marcador = ft.Checkbox(value=chave in TelaLancamentos.selecionados, active_color=t.AZUL,
                                on_change=lambda e: self.selecionar(chave, e.control.value),
-                               opacity=0 if i.efetivado else 1, disabled=i.efetivado)
+                               opacity=0 if i.efetivado or so_modulo else 1, disabled=i.efetivado or so_modulo)
         acoes: list[ft.PopupMenuItem] = [
             ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
                              on_click=lambda e: f.abrir_lancamento(self.app, i.tipo, i))]
@@ -254,12 +259,17 @@ class TelaLancamentos:
             destino, rotulo = MODULOS_ORIGEM[i.origem]
             acoes = [ft.PopupMenuItem(content=ft.Text(rotulo), icon=ft.Icons.OPEN_IN_NEW_ROUNDED,
                                       on_click=lambda e: self.app.ir(destino))]
+        if so_modulo:
+            from lastro.ui import formularios_divida as fdv
+            rotulo_botao, ao_clicar = "Pagar", (lambda e: fdv.abrir_pagar(self.app, i.origem_id))
+        else:
+            rotulo_botao = "Efetivar" if i.tipo == "despesa" else "Receber"
+            ao_clicar = lambda e: f.abrir_efetivar(self.app, i)
         botao = ft.Container(
-            ft.Text("Efetivar" if i.tipo == "despesa" else "Receber", size=12.5, weight=ft.FontWeight.W_700,
-                    color=t.VERDE),
+            ft.Text(rotulo_botao, size=12.5, weight=ft.FontWeight.W_700, color=t.VERDE),
             border=ft.Border.all(1.5, t.VERDE), border_radius=999, ink=True, width=84,
             alignment=ft.Alignment.CENTER, padding=ft.Padding.symmetric(vertical=6),
-            on_click=lambda e: f.abrir_efetivar(self.app, i), visible=not i.efetivado)
+            on_click=ao_clicar, visible=not i.efetivado)
         sub = nome_cat + (f"  ·  {nomes_contas[i.conta_id]}" if i.conta_id in nomes_contas else "")
         if i.data[:7] != TelaLancamentos.mes:
             sub += f"  ·  venceu {br(i.data)}"
