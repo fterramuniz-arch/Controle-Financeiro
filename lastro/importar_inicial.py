@@ -145,13 +145,29 @@ def importar_receitas(con: sqlite3.Connection, dados: dict) -> int:
     return n
 
 
+def importar_contas(con: sqlite3.Connection, dados: dict) -> int:
+    """Cria contas bancárias (pula se já existe uma com o mesmo nome)."""
+    from lastro import contas as cs
+    n = 0
+    for c in dados.get("contas", []):
+        if con.execute("SELECT 1 FROM contas WHERE nome = ? COLLATE NOCASE", (c["nome"],)).fetchone():
+            continue
+        cs.salvar(con, cs.Conta(None, c["nome"], c.get("tipo", "corrente"), c.get("banco", c["nome"]),
+                                c.get("cor", "#2563eb"), c["saldo_inicial"], c["data_saldo_inicial"]))
+        n += 1
+    return n
+
+
 def importar_dividas(con: sqlite3.Connection, dados: dict) -> int:
     """Cria dívidas (financiamento, consórcio...) e o bem ligado, se vier. Devolve quantas entraram."""
     from lastro import dividas as dv
     from lastro import patrimonio as pt
     n = 0
     for x in dados.get("dividas", []):
-        campos = {k: v for k, v in x.items() if k != "bem"}
+        campos = {k: v for k, v in x.items() if k not in ("bem", "conta")}
+        if x.get("conta"):
+            r = con.execute("SELECT id FROM contas WHERE nome = ? COLLATE NOCASE", (x["conta"],)).fetchone()
+            campos["conta_id"] = r[0] if r else None
         d = dv.Divida(None, **campos)
         did = dv.salvar(con, d)
         b = x.get("bem")
@@ -174,11 +190,14 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
                 dados = json.loads(bruto.decode("utf-8"))
                 n_emp = importar_emprestimos(con, dados) if dados.get("emprestimos") else 0
                 n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
+                n_cta = importar_contas(con, dados) if dados.get("contas") else 0
                 n_div = importar_dividas(con, dados) if dados.get("dividas") else 0
                 n_rec = importar_receitas(con, dados) if dados.get("receitas") or dados.get("despesas") else 0
                 gravar_config(con, "importacoes", ",".join(sorted(feitos | {assinatura})))
                 if n_emp:
                     frases.append(f"{n_emp} empréstimo(s) importado(s)")
+                if n_cta:
+                    frases.append(f"{n_cta} conta(s) criada(s)")
                 if n_div:
                     frases.append(f"{n_div} dívida(s) importada(s)")
                 if n_rec:
