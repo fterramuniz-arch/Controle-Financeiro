@@ -61,6 +61,7 @@ class App:
         self.modo_tema = ler_config(self.con, "tema", "claro")
         self.nome = ler_config(self.con, "nome", "")
         page.title = "Lastro"
+        page.window.icon = str(PASTA_ASSETS / "lastro.ico")
         page.padding = 0
         page.spacing = 0
         page.fonts = {"Inter": "fonts/InterVariable.ttf"}
@@ -289,4 +290,7 @@ def iniciar(**kw) -> None:
     _configurar_log()
     _erros_sem_derrubar_o_app()
     logging.info("Lastro %s iniciando", VERSAO)
+    if not kw:  # app de computador (não a prévia web): atalhos e barra de tarefas no Windows
+        from lastro.windows import abrir_ajudante
+        abrir_ajudante()
     ft.run(App, assets_dir=str(PASTA_ASSETS), **kw)

@@ -7,6 +7,9 @@ Controle financeiro pessoal. App de computador feito em Python + Flet + SQLite.
 1. Dê dois cliques em **Abrir Lastro.bat**.
 2. Na primeira vez ele prepara tudo sozinho (1 a 2 minutos) e baixa a parte visual do Flet.
 3. Se o app não abrir, use **Lastro - modo diagnostico.bat**: ele mostra o erro numa tela preta.
+4. Na primeira vez que o app abre, ele cria o atalho **Lastro** no menu Iniciar e na Área de Trabalho.
+   Daí em diante abra por esse atalho. Para fixar: com o Lastro aberto, clique com o botão direito
+   no ícone dele na barra de tarefas e escolha **Fixar na barra de tarefas**.
 
 ## Onde ficam os seus dados
 
@@ -42,3 +45,4 @@ python -m pytest        # roda os testes
 | 8 | Dívidas e Patrimônio | pronto |
 | 9 | Painel completo e Análise | pronto |
 | 10 | Abas Despesas, Receitas e Balanço (gráficos de 12 meses) | pronto |
+| 11 | Ícone, atalhos e fixar na barra de tarefas (`lastro/windows.py`) | pronto |
