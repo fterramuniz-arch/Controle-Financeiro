@@ -60,11 +60,13 @@ def importar_emprestimos(con: sqlite3.Connection, dados: dict) -> int:
             data = e.get("data") or min(hoje_iso(), parcelas[0]["vencimento"])
             pessoa = ps.criar_rapido(con, e["pessoa"].strip())
             eid = con.execute(
-                "INSERT INTO emprestimos (codigo, pessoa_id, valor, data, taxa, taxa_atraso, frequencia, conta_id, obs) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+                "INSERT INTO emprestimos (codigo, pessoa_id, valor, data, taxa, taxa_atraso, frequencia, conta_id, obs, "
+                "forma, cheque_titular, cheque_banco) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)",
                 (em._codigo(con, data), pessoa, max(capital, 1), data, e.get("taxa", 500),
                  e.get("taxa_atraso", em.ATRASO_PADRAO), e.get("frequencia", "mensal"),
-                 (e.get("obs") or "Importado da planilha (só as parcelas em aberto)").strip())).lastrowid
+                 (e.get("obs") or "Importado da planilha (só as parcelas em aberto)").strip(),
+                 *em._validar_forma(e.get("forma", ""), e.get("cheque_titular", ""),
+                                    e.get("cheque_banco", "")))).lastrowid
             con.executemany(
                 "INSERT INTO emprestimo_parcelas (emprestimo_id, numero, vencimento, capital, juros) VALUES (?, ?, ?, ?, ?)",
                 [(eid, k, p["vencimento"], p["capital"], p["juros"]) for k, p in enumerate(parcelas, start=1)])

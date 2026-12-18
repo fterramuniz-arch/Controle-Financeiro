@@ -405,6 +405,12 @@ MIGRACOES: list[str] = [
     ALTER TABLE transferencias ADD COLUMN regra_id INTEGER REFERENCES transferencia_regras(id) ON DELETE SET NULL;
     ALTER TABLE transferencias ADD COLUMN regra_mes TEXT;
     """,
+    # 7: forma do empréstimo (cheque, nota promissória, outro) e de quem é o cheque
+    """
+    ALTER TABLE emprestimos ADD COLUMN forma TEXT NOT NULL DEFAULT '';
+    ALTER TABLE emprestimos ADD COLUMN cheque_titular TEXT NOT NULL DEFAULT '';
+    ALTER TABLE emprestimos ADD COLUMN cheque_banco TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

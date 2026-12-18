@@ -130,3 +130,51 @@ def test_texto_e_pontualidade(con, conta, bia):
     pt = em.pontualidade(con, bia, "2027-03-01")
     assert pt.pagas == 1 and pt.em_dia == 0 and pt.em_atraso_agora == 1
     assert em.deve_total(con, bia) == em.parcelas(con, eid)[1].valor
+
+
+def test_receber_encerrando_sem_saldo(con, conta, bia):
+    # cheque de R$ 1.050 que venceu dia 10 e compensou dia 12: o atraso de 2 dias é dispensado
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)
+    pa = em.parcelas(con, eid)[0]
+    assert em.devido(con, pa.id, "2027-01-12") > 105000
+    em.receber(con, pa.id, 105000, "2027-01-12", conta, encerrar=True)
+    pa = em.obter_parcela(con, pa.id)
+    assert pa.situacao == "paga" and pa.saldo == 0 and pa.juros == 5000
+    assert em.obter(con, eid).situacao == "quitado"
+    assert em.juros_contratados(con, "2027-01") == 0 and em.juros_recebidos(con, "2027-01") == 5000
+    assert em.carteira(con) == 0 and em.carteira_no_fim_do_mes(con, "2027-01") == 0
+    # desfazer volta tudo
+    em.desfazer_ultimo(con, eid)
+    assert em.obter_parcela(con, pa.id).aberta and em.juros_recebidos(con, "2027-01") == 0
+
+
+def test_receber_encerrando_com_desconto(con, conta, bia):
+    # recebeu R$ 1.020 de uma parcela de R$ 1.050 e encerrou: R$ 30 de juros saem do Contratado
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)
+    pa = em.parcelas(con, eid)[0]
+    em.receber(con, pa.id, 102000, "2027-01-10", conta, encerrar=True)
+    assert em.obter_parcela(con, pa.id).situacao == "paga"
+    assert em.juros_contratados(con, "2026-12", "2027-01") == 2000
+    assert em.juros_recebidos(con, "2027-01") == 2000
+    assert em.carteira_no_fim_do_mes(con, "2027-01") == 0
+    # sem marcar "encerrar", o mesmo valor deixa a parcela parcial
+    eid2 = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)
+    p2 = em.parcelas(con, eid2)[0]
+    em.receber(con, p2.id, 102000, "2027-01-10", conta)
+    assert em.obter_parcela(con, p2.id).saldo == 3000
+
+
+def test_forma_do_emprestimo(con, conta, bia):
+    with pytest.raises(ValueError):
+        em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta, forma="cheque")
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta, forma="cheque",
+                   cheque_titular=" João ", cheque_banco="Itaú")
+    e = em.obter(con, eid)
+    assert e.forma_texto == "Cheque de João (Itaú)"
+    em.editar(con, eid, 500, "", conta)                       # sem forma: mantém
+    assert em.obter(con, eid).cheque_titular == "João"
+    em.editar(con, eid, 500, "", conta, "promissoria", "x", "y")
+    e = em.obter(con, eid)
+    assert e.forma_texto == "Nota promissória" and e.cheque_titular == ""
+    with pytest.raises(ValueError):
+        em.editar(con, eid, 500, "", conta, "boleto")

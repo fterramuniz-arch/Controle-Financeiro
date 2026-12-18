@@ -25,6 +25,7 @@ from lastro.datas import br, data_no_mes, hoje_iso, mes_atual, somar_meses
 from lastro.dinheiro import brl
 
 FREQUENCIAS = {"mensal": "Mensal", "quinzenal": "Quinzenal", "semanal": "Semanal", "personalizada": "Personalizada"}
+FORMAS = {"cheque": "Cheque", "promissoria": "Nota promissória", "outro": "Outro / sem garantia"}
 TAXA_PADRAO = 500        # 5,00% ao mês (guardado em centésimos de %)
 ATRASO_PADRAO = 500
 
@@ -143,6 +144,17 @@ class Emprestimo:
     situacao: str
     origem_id: int | None
     obs: str
+    forma: str = ""
+    cheque_titular: str = ""
+    cheque_banco: str = ""
+
+    @property
+    def forma_texto(self) -> str:
+        """Ex.: "Cheque de João (Itaú)", "Nota promissória" ou "" quando não foi informado."""
+        if self.forma == "cheque":
+            txt = "Cheque" + (f" de {self.cheque_titular}" if self.cheque_titular else "")
+            return txt + (f" ({self.cheque_banco})" if self.cheque_banco else "")
+        return FORMAS.get(self.forma, "")
 
 
 @dataclass
@@ -185,7 +197,19 @@ class Parcela:
 
 def _emp(r) -> Emprestimo:
     return Emprestimo(r["id"], r["codigo"], r["pessoa_id"], r["pessoa"], r["valor"], r["data"], r["taxa"],
-                      r["taxa_atraso"], r["frequencia"], r["conta_id"], r["situacao"], r["origem_id"], r["obs"])
+                      r["taxa_atraso"], r["frequencia"], r["conta_id"], r["situacao"], r["origem_id"], r["obs"],
+                      r["forma"], r["cheque_titular"], r["cheque_banco"])
+
+
+def _validar_forma(forma: str, titular: str, banco: str) -> tuple[str, str, str]:
+    """Cheque pede o nome de quem é o cheque; nas outras formas os dados do cheque ficam vazios."""
+    if forma and forma not in FORMAS:
+        raise ValueError("Forma do empréstimo inválida.")
+    if forma != "cheque":
+        return forma, "", ""
+    if not (titular or "").strip():
+        raise ValueError("Informe de quem é o cheque.")
+    return forma, titular.strip(), (banco or "").strip()
 
 
 _SQL_EMP = ("SELECT e.*, COALESCE(NULLIF(p.apelido, ''), p.nome) AS pessoa FROM emprestimos e "
@@ -360,17 +384,20 @@ def _categoria_juros(con) -> int | None:
 
 def criar(con: sqlite3.Connection, pessoa_id: int, valor: int, data: str, vencimentos: list[str], taxa: int,
           conta_id: int | None, parcela_combinada: int | None = None, taxa_atraso: int = ATRASO_PADRAO,
-          frequencia: str = "mensal", obs: str = "") -> int:
+          frequencia: str = "mensal", obs: str = "", forma: str = "", cheque_titular: str = "",
+          cheque_banco: str = "") -> int:
     """Empresta: sai da conta (não é despesa) e os juros contam como Contratado nesse dia."""
     from lastro import lancamentos as lanc
     nome = _nome(con, pessoa_id)
+    forma, cheque_titular, cheque_banco = _validar_forma(forma, cheque_titular, cheque_banco)
     linhas = calcular(valor, data, vencimentos, taxa, parcela_combinada)
     juros = sum(x.juros for x in linhas)
     with con:
         eid = con.execute(
-            "INSERT INTO emprestimos (codigo, pessoa_id, valor, data, taxa, taxa_atraso, frequencia, conta_id, obs) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (_codigo(con, data), pessoa_id, valor, data, taxa, taxa_atraso, frequencia, conta_id, obs.strip())
+            "INSERT INTO emprestimos (codigo, pessoa_id, valor, data, taxa, taxa_atraso, frequencia, conta_id, obs, "
+            "forma, cheque_titular, cheque_banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (_codigo(con, data), pessoa_id, valor, data, taxa, taxa_atraso, frequencia, conta_id, obs.strip(),
+             forma, cheque_titular, cheque_banco)
         ).lastrowid
         con.executemany("INSERT INTO emprestimo_parcelas (emprestimo_id, numero, vencimento, capital, juros) "
                         "VALUES (?, ?, ?, ?, ?)",
@@ -386,8 +413,12 @@ def criar(con: sqlite3.Connection, pessoa_id: int, valor: int, data: str, vencim
 
 # ---------------------------------------------------------------- receber
 
-def receber(con: sqlite3.Connection, parcela_id: int, valor: int, data: str, conta_id: int | None) -> int:
-    """Recebimento de uma parcela (inteiro, parcial ou a mais)."""
+def receber(con: sqlite3.Connection, parcela_id: int, valor: int, data: str, conta_id: int | None,
+            encerrar: bool = False) -> int:
+    """Recebimento de uma parcela (inteiro, parcial ou a mais).
+    encerrar=True: a parcela fecha com o valor recebido, sem saldo restante (ex.: cheque que compensou dias depois).
+    O que faltou é dispensado nesta ordem: atraso (nem chega a contar), juros da parcela (saem do Contratado),
+    e só então capital (sai da carteira)."""
     from lastro import lancamentos as lanc
     if valor <= 0:
         raise ValueError("O valor precisa ser maior que zero.")
@@ -399,9 +430,15 @@ def receber(con: sqlite3.Connection, parcela_id: int, valor: int, data: str, con
     e = obter(con, p.emprestimo_id)
     antes = _foto(con, e.id)
     atr = atraso(p, e.taxa_atraso, data)
-    juros_total = p.juros + atr                         # o atraso vira juros da parcela
-    falta_juros = juros_total - p.pago_juros
     falta_capital = p.capital - p.pago_capital
+    faltou = max(0, p.juros + atr - p.pago_juros + falta_capital - valor) if encerrar else 0
+    atr_dispensado = min(faltou, atr)
+    juros_dispensados = min(faltou - atr_dispensado, p.juros - p.pago_juros)
+    capital_dispensado = faltou - atr_dispensado - juros_dispensados
+    atr -= atr_dispensado
+    juros_total = p.juros + atr - juros_dispensados     # o atraso vira juros da parcela
+    falta_juros = juros_total - p.pago_juros
+    falta_capital -= capital_dispensado
     para_juros = min(valor, falta_juros)
     para_capital = min(valor - para_juros, falta_capital)
     extra = valor - para_juros - para_capital
@@ -419,11 +456,14 @@ def receber(con: sqlite3.Connection, parcela_id: int, valor: int, data: str, con
             partes.append(f"atraso {brl(atr)}")
         if extra:
             partes.append(f"a mais {brl(extra)}")
+        if faltou:
+            partes.append(f"encerrada sem saldo, dispensou {brl(faltou)}")
         desc = (f"Recebeu {brl(valor)} da parcela {p.numero}/{p.total_parcelas}" +
                 (f" ({', '.join(partes)})" if partes else "") + ("" if quitou else " · parcial"))
-        ev = _evento(con, e.id, "recebimento", data, desc, antes, contratado=atr + extra,
+        ev = _evento(con, e.id, "recebimento", data, desc, antes, contratado=atr + extra - juros_dispensados,
                      recebido_juros=para_juros + extra, recebido_capital=para_capital, atraso=atr, extra=extra,
-                     carteira=atr - (para_juros + para_capital), parcela_id=parcela_id, conta_id=conta_id)
+                     carteira=atr - juros_dispensados - capital_dispensado - (para_juros + para_capital),
+                     parcela_id=parcela_id, conta_id=conta_id)
         if para_capital:
             lanc.criar_movimento(con, "receita", f"Empréstimo {e.codigo} · {e.pessoa} (devolução)", para_capital,
                                  data, conta_id, "emprestimo", ev)
@@ -561,9 +601,10 @@ def renegociar(con: sqlite3.Connection, emprestimo_id: int, data: str, venciment
     with con:
         novo = con.execute(
             "INSERT INTO emprestimos (codigo, pessoa_id, valor, data, taxa, taxa_atraso, frequencia, conta_id, "
-            "origem_id, obs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "origem_id, obs, forma, cheque_titular, cheque_banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (_codigo(con, data), e.pessoa_id, capital, data, taxa, e.taxa_atraso, frequencia, e.conta_id,
-             emprestimo_id, obs.strip() or f"Renegociação de {e.codigo}")).lastrowid
+             emprestimo_id, obs.strip() or f"Renegociação de {e.codigo}", e.forma, e.cheque_titular,
+             e.cheque_banco)).lastrowid
         con.executemany("INSERT INTO emprestimo_parcelas (emprestimo_id, numero, vencimento, capital, juros) "
                         "VALUES (?, ?, ?, ?, ?)", [(novo, k, v, c, j) for k, (v, c, j) in enumerate(divisao, start=1)])
         _evento(con, novo, "criado", data,
@@ -598,10 +639,17 @@ def perdoar(con: sqlite3.Connection, emprestimo_id: int, data: str, obs: str = "
     return ev
 
 
-def editar(con: sqlite3.Connection, emprestimo_id: int, taxa_atraso: int, obs: str, conta_id: int | None) -> None:
+def editar(con: sqlite3.Connection, emprestimo_id: int, taxa_atraso: int, obs: str, conta_id: int | None,
+           forma: str | None = None, cheque_titular: str = "", cheque_banco: str = "") -> None:
+    """forma=None mantém a forma atual (cheque, promissória...)."""
+    if forma is None:
+        e = obter(con, emprestimo_id)
+        forma, cheque_titular, cheque_banco = e.forma, e.cheque_titular, e.cheque_banco
+    forma, cheque_titular, cheque_banco = _validar_forma(forma, cheque_titular, cheque_banco)
     with con:
-        con.execute("UPDATE emprestimos SET taxa_atraso = ?, obs = ?, conta_id = ? WHERE id = ?",
-                    (taxa_atraso, obs.strip(), conta_id, emprestimo_id))
+        con.execute("UPDATE emprestimos SET taxa_atraso = ?, obs = ?, conta_id = ?, forma = ?, cheque_titular = ?, "
+                    "cheque_banco = ? WHERE id = ?",
+                    (taxa_atraso, obs.strip(), conta_id, forma, cheque_titular, cheque_banco, emprestimo_id))
 
 
 # ---------------------------------------------------------------- números para telas, painel e patrimônio

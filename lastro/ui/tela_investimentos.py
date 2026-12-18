@@ -107,7 +107,7 @@ class TelaInvestimentos:
         sit = em.situacao_parcela(pa, hoje)
         cor = COR_SITUACAO.get(sit, "#64748b")
         devido = pa.saldo + em.atraso(pa, emp.taxa_atraso, hoje) if pa.aberta else pa.valor
-        sub = f"{emp.codigo} · vence {br(pa.vencimento)}"
+        sub = f"{emp.codigo} · vence {br(pa.vencimento)}" + (f" · {emp.forma_texto}" if emp.forma_texto else "")
         if sit == "Atrasada":
             sub += f" · {pa.dias_atraso(hoje)} dia(s) de atraso"
         if pa.pago and pa.aberta:

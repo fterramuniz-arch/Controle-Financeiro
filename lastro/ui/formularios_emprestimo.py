@@ -42,6 +42,25 @@ def copiar(app, texto: str, aviso: str = "Copiado. É só colar no WhatsApp.") -
     t.aviso(app.page, aviso)
 
 
+def _campos_forma(p, forma: str = "", titular: str = "", banco: str = ""):
+    """Escolha Cheque / Nota promissória / Outro; no cheque aparecem "de quem é" e o banco.
+    Devolve (controle para pôr na janela, função que lê (forma, titular, banco))."""
+    estado = {"v": forma}
+    dono = t.campo(p, "De quem é o cheque", titular, "nome do dono do cheque", expand=True)
+    bco = t.campo(p, "Banco do cheque (opcional)", banco, "ex.: Itaú", expand=True)
+    linha_cheque = ft.Row([dono, bco], spacing=12, visible=forma == "cheque")
+
+    def mudou(v):
+        estado["v"] = v
+        linha_cheque.visible = v == "cheque"
+        linha_cheque.update()
+
+    pilulas, _, _ = _pilulas(p, list(em.FORMAS.items()), forma, mudou)
+    controle = ft.Column([ft.Row([ft.Text("Forma", size=12.5, color=p.texto_2), pilulas], spacing=10, wrap=True),
+                          linha_cheque], spacing=8)
+    return controle, lambda: (estado["v"], dono.value or "", bco.value or "")
+
+
 # ---------------------------------------------------------------- novo empréstimo
 
 def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
@@ -58,6 +77,7 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
     atraso = t.campo(p, "Juros de atraso ao mês (%)", em.taxa_texto(em.ATRASO_PADRAO).rstrip("%"), expand=True)
     conta = _dropdown(p, "Saiu da conta", _conta_padrao(con), opcoes_contas(con), expand=True)
     obs = t.campo(p, "Observação (opcional)", "")
+    forma_ctl, ler_forma = _campos_forma(p)
     freq = {"v": "mensal"}
     pilulas_freq, _, _ = _pilulas(p, list(em.FREQUENCIAS.items()), "mensal",
                                   lambda v: (freq.update(v=v), refazer_datas()))
@@ -160,9 +180,12 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
         try:
             pid = _pessoa_escolhida(con, pessoa)
             cap = para_centavos(valor.value or "")
+            forma, titular, banco = ler_forma()
+            if not forma:
+                raise ValueError("Escolha a forma: cheque, nota promissória ou outro.")
             eid = em.criar(con, pid, cap, para_iso(data.value or ""), vencs(), em.para_taxa(taxa.value),
                            int(conta.value) if conta.value else None, _centavos_ou_none(combinada.value),
-                           em.para_taxa(atraso.value), freq["v"], obs.value or "")
+                           em.para_taxa(atraso.value), freq["v"], obs.value or "", forma, titular, banco)
         except ValueError as ex:
             _falhou(erro, ex)
             return
@@ -179,7 +202,7 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
         ft.Text("Simulador (clique para escolher)", size=12, color=p.texto_2), simulador,
         t.card(p, previa, padding=14, raio=18),
         ft.Row([combinada, atraso], spacing=12),
-        conta, obs, erro)], scroll=ft.ScrollMode.AUTO, height=560),
+        forma_ctl, conta, obs, erro)], scroll=ft.ScrollMode.AUTO, height=560),
         "Emprestar", salvar, "HANDSHAKE_ROUNDED", largura=640)
 
 
@@ -220,6 +243,7 @@ def abrir_receber(app, parcela_id: int) -> None:
                     autofocus=True)
     conta = _dropdown(p, "Entrou na conta", e.conta_id or _conta_padrao(con), opcoes_contas(con), expand=True)
     resumo = ft.Text("", size=12.5, color=p.texto_2)
+    encerrar = ft.Switch(label="Encerrar esta parcela, sem saldo restante", value=False, active_color=t.VERDE)
     erro = _erro()
 
     def atualizar(ev=None):
@@ -230,7 +254,9 @@ def abrir_receber(app, parcela_id: int) -> None:
         partes = [f"Devido em {br(d)}: {brl(dev)}"]
         if atr:
             partes.append(f"inclui {brl(atr)} de atraso ({pa.dias_atraso(d)} dias)")
-        if v and v < dev:
+        if v and v < dev and encerrar.value:
+            partes.append(f"a parcela fecha e {brl(dev - v)} ficam dispensados (primeiro o atraso, depois os juros)")
+        elif v and v < dev:
             partes.append(f"fica faltando {brl(dev - v)} (o atraso continua correndo sobre o saldo)")
         elif v > dev:
             partes.append(f"{brl(v - dev)} a mais entram como juros extra")
@@ -246,12 +272,13 @@ def abrir_receber(app, parcela_id: int) -> None:
         atualizar()
     data.on_blur = mudou_data
     valor.on_change = atualizar
+    encerrar.on_change = atualizar
     atualizar()
 
     def salvar(ev):
         try:
             em.receber(con, parcela_id, para_centavos(valor.value or ""), para_iso(data.value or ""),
-                       int(conta.value) if conta.value else None)
+                       int(conta.value) if conta.value else None, encerrar=bool(encerrar.value))
         except ValueError as ex:
             _falhou(erro, ex)
             return
@@ -262,7 +289,7 @@ def abrir_receber(app, parcela_id: int) -> None:
     _mostrar(app, f"Receber · {e.pessoa} · parcela {pa.numero}/{pa.total_parcelas}", _coluna(
         ft.Text(f"{e.codigo} · vence {br(pa.vencimento)} · parcela {brl(pa.valor)}"
                 + (f" · já recebeu {brl(pa.pago)}" if pa.pago else ""), size=13, color=p.texto_2),
-        ft.Row([valor, data], spacing=12), conta, resumo, erro), "Receber", salvar, "CALL_RECEIVED_ROUNDED",
+        ft.Row([valor, data], spacing=12), conta, encerrar, resumo, erro), "Receber", salvar, "CALL_RECEIVED_ROUNDED",
         cor=t.VERDE)
 
 
@@ -455,12 +482,13 @@ def abrir_editar(app, emprestimo_id: int) -> None:
     atraso = t.campo(p, "Juros de atraso ao mês (%)", em.taxa_texto(e.taxa_atraso).rstrip("%"), expand=True)
     conta = _dropdown(p, "Conta padrão para receber", e.conta_id, opcoes_contas(con), expand=True)
     obs = t.campo(p, "Observação", e.obs, multiline=True, min_lines=2)
+    forma_ctl, ler_forma = _campos_forma(p, e.forma, e.cheque_titular, e.cheque_banco)
     erro = _erro()
 
     def salvar(ev):
         try:
             em.editar(con, emprestimo_id, em.para_taxa(atraso.value), obs.value or "",
-                      int(conta.value) if conta.value else None)
+                      int(conta.value) if conta.value else None, *ler_forma())
         except ValueError as ex:
             _falhou(erro, ex)
             return
@@ -469,7 +497,7 @@ def abrir_editar(app, emprestimo_id: int) -> None:
 
     _mostrar(app, f"Editar · {e.codigo}", _coluna(
         ft.Text("Valor, taxa e datas não mudam aqui: use Prorrogar ou Renegociar para manter o histórico certo.",
-                size=12.5, color=p.texto_2), ft.Row([atraso, conta], spacing=12), obs, erro),
+                size=12.5, color=p.texto_2), ft.Row([atraso, conta], spacing=12), forma_ctl, obs, erro),
         "Salvar", salvar)
 
 
@@ -527,6 +555,7 @@ def abrir_detalhe(app, emprestimo_id: int) -> None:
     app.page.show_dialog(t.dialogo(p, f"{e.codigo} · {e.pessoa}", ft.Column([
         ft.Text(f"{situacao} · emprestou {brl(e.valor)} em {br(e.data)} a {em.taxa_texto(e.taxa)} ao mês · "
                 f"atraso {em.taxa_texto(e.taxa_atraso)} · falta {brl(em.saldo_emprestimo(con, emprestimo_id))}"
+                + f"\nForma: {e.forma_texto or 'não informada (preencha em Editar)'}"
                 + (f"\n{e.obs}" if e.obs else ""), size=13, color=p.texto_2),
         ft.Text("Parcelas", size=14, weight=ft.FontWeight.W_800, color=p.texto),
         ft.Column(linhas, spacing=4),
