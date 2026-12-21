@@ -99,3 +99,10 @@ def test_importa_conta_e_consorcio_debitado_nela(con, tmp_path):
     conta = [c for c in cs.listar(con) if c.nome == "Banco X"][0]
     d = dv.listar(con)[0]
     assert d.conta_id == conta.id and dv.saldo(con, d) == 883026 and cs.saldo(con, conta.id) == 20000
+
+
+def test_arquivo_com_chave_desconhecida_fica_esperando(con, tmp_path):
+    arq = tmp_path / "importar_z.json"
+    arq.write_text(json.dumps({"coisa_nova": []}), encoding="utf-8")
+    assert "versão mais nova" in imp.verificar(con, tmp_path)
+    assert arq.exists()

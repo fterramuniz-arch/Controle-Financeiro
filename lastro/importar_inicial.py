@@ -45,6 +45,7 @@ from lastro.dinheiro import brl
 
 ARQUIVO = "importar_emprestimos.json"
 PADRAO = "importar_*.json"
+CHAVES = {"versao", "reenvio", "emprestimos", "cartoes", "receitas", "despesas", "dividas", "contas"}
 
 
 def importar_emprestimos(con: sqlite3.Connection, dados: dict) -> int:
@@ -196,6 +197,11 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
             feitos = set(filter(None, ler_config(con, "importacoes", "").split(",")))
             if assinatura not in feitos:
                 dados = json.loads(bruto.decode("utf-8"))
+                novas = set(dados) - CHAVES
+                if novas:  # arquivo feito para uma versão mais nova: não marca como importado
+                    frases.append(f"O arquivo {arq.name} precisa de uma versão mais nova do Lastro. "
+                                  "Faça o Pull no GitHub Desktop e abra de novo")
+                    continue
                 n_emp = importar_emprestimos(con, dados) if dados.get("emprestimos") else 0
                 n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
                 n_cta = importar_contas(con, dados) if dados.get("contas") else 0
