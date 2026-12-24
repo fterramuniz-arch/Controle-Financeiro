@@ -48,6 +48,9 @@ PADRAO = "importar_*.json"
 CHAVES = {"versao", "reenvio", "emprestimos", "cartoes", "receitas", "despesas", "dividas", "contas"}
 
 
+OBS_SEM_DATA = "Importada da fatura (data da compra não informada)"
+
+
 def importar_emprestimos(con: sqlite3.Connection, dados: dict) -> int:
     """Cria pessoas, empréstimos e parcelas em aberto. Devolve quantos empréstimos entraram."""
     n = 0
@@ -100,7 +103,7 @@ def importar_cartoes(con: sqlite3.Connection, dados: dict) -> int:
             for d in x.get("donos") or [{"pessoa": None, "valor_parcela": x["valor_parcela"]}]:
                 pid = ps.criar_rapido(con, d["pessoa"]) if d.get("pessoa") else None
                 donos.append((pid, d["valor_parcela"] * (x["parcelas"] or 1)))
-            obs = "Importada da fatura (data da compra não informada)"
+            obs = OBS_SEM_DATA
             if x.get("fixo"):
                 compra = ct.Compra(None, cid, x["descricao"], f"{mes}-01", x["valor_parcela"], 0, mes_primeira=mes,
                                    obs=obs, donos=donos)

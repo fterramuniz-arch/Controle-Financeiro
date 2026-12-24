@@ -262,9 +262,14 @@ def alertas_e_elogios(con: sqlite3.Connection, mes: str, cats: list[CategoriaMes
                 alertas.append(Frase(f"{d.nome}: {aviso[0].lower() + aviso[1:]}", dv.juros_familia(con, d), "info",
                                      "FAMILY_RESTROOM_ROUNDED"))
 
-    # cartão subindo
+    # cartão: este mês x mês passado; sem o mês passado no app, compara com o dia 1º
+    from lastro import analise_cartao as ac
+    resumo = ac.frase_resumo(comp := ac.analisar(con, mes))
+    if resumo:
+        frase, impacto = resumo
+        (alertas if frase.tipo == "ruim" else elogios).append(Frase(frase.texto, impacto, frase.tipo, frase.icone))
     tc = pn.termometro_cartao(con, mes)
-    if tc.divida_inicio is not None:
+    if not comp.comparavel and tc.divida_inicio is not None:
         dif = tc.divida_hoje - tc.divida_inicio
         if dif > 0:
             alertas.append(Frase(f"A dívida do cartão (sua parte) subiu {brl(dif)} desde o dia 1º.", dif, "ruim",
