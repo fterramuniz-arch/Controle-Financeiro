@@ -59,20 +59,36 @@ def _falhou(erro: ft.Text, ex: Exception) -> None:
     erro.update()
 
 
+SEM_PESSOA = "Escolha a pessoa (ou digite o nome de alguém novo)."
+
+
 def opcoes_pessoas(con) -> list[tuple]:
     return [(p.id, p.apelido or p.nome) for p in ps.listar(con)]
 
 
+def _ler_pessoa(con, dropdown: ft.Dropdown) -> tuple[int | None, str]:
+    """O que está no campo Pessoa: (id, nome). O id é None quando o nome ainda não está cadastrado.
+    Vale o texto que está à vista: ao digitar por cima de alguém já escolhido, dropdown.value continua
+    com a pessoa anterior."""
+    opcoes = {str(k): n for k, n in opcoes_pessoas(con)}
+    v = (dropdown.value or "").strip()
+    if dropdown.text is None:  # campo ainda não mexido
+        return (int(v), opcoes[v]) if v in opcoes else (None, "")
+    texto = dropdown.text.strip()
+    if not texto:
+        return None, ""
+    if opcoes.get(v, "").lower() == texto.lower():
+        return int(v), opcoes[v]
+    achada = next((int(k) for k, n in opcoes.items() if n.lower() == texto.lower()), None)
+    return achada or ps.id_por_nome(con, texto), texto
+
+
 def _pessoa_escolhida(con, dropdown: ft.Dropdown) -> int:
     """Aceita uma pessoa da lista ou um nome novo digitado (cria na hora)."""
-    v = (dropdown.value or "").strip()
-    if v.isdigit() and any(str(k) == v for k, _ in opcoes_pessoas(con)):
-        return int(v)
-    texto = (dropdown.text or v or "").strip() if hasattr(dropdown, "text") else v
-    if not texto:
-        raise ValueError("Escolha a pessoa (ou digite o nome de alguém novo).")
-    existente = next((k for k, n in opcoes_pessoas(con) if n.lower() == texto.lower()), None)
-    return existente or ps.criar_rapido(con, texto)
+    pid, nome = _ler_pessoa(con, dropdown)
+    if not nome:
+        raise ValueError(SEM_PESSOA)
+    return pid or ps.criar_rapido(con, nome)
 
 
 # ---------------------------------------------------------------- cartão

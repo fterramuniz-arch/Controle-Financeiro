@@ -3,11 +3,12 @@
 import flet as ft
 
 from lastro import emprestimos as em
+from lastro import pessoas as ps
 from lastro.datas import br, hoje_iso, para_iso, somar_meses
 from lastro.dinheiro import brl, para_centavos, para_texto_campo
 from lastro.ui import tema as t
 from lastro.ui.formularios import _dropdown, _pilulas, opcoes_contas
-from lastro.ui.formularios_cartao import _coluna, _erro, _falhou, _mostrar, _pessoa_escolhida, opcoes_pessoas
+from lastro.ui.formularios_cartao import SEM_PESSOA, _coluna, _erro, _falhou, _ler_pessoa, _mostrar, opcoes_pessoas
 
 
 def _montado(c: ft.Control) -> bool:
@@ -68,6 +69,13 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
     pessoa = _dropdown(p, "Pessoa (escolha ou digite um nome novo)", pessoa_id, opcoes_pessoas(con),
                        editable=True, expand=True)
     info_pessoa = ft.Text("", size=12.5, color=p.texto_2)
+    aviso_nova = ft.Text("", size=13, weight=ft.FontWeight.W_700, color=p.texto)
+    telefone = t.campo(p, "Telefone (opcional)", "", expand=True)
+    bloco_nova = ft.Container(ft.Column([
+        aviso_nova,
+        ft.Row([telefone, t.botao_primario("Cadastrar pessoa", lambda e: cadastrar_pessoa(),
+                                           "PERSON_ADD_ROUNDED")], spacing=12)], spacing=10),
+        border=ft.Border.all(1.5, t.AZUL), border_radius=16, padding=14, visible=False)
     valor = t.campo(p, "Valor emprestado (R$)", "", "0,00", expand=True, prefix=ft.Text("R$ "), autofocus=True)
     data = t.campo(p, "Data do empréstimo", br(hoje_iso()), "dd/mm/aaaa", expand=True)
     taxa = t.campo(p, "Taxa (% ao mês)", em.taxa_texto(em.TAXA_PADRAO).rstrip("%"), width=150)
@@ -157,18 +165,32 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
             simulador.update()
 
     def mudou_pessoa(e=None):
-        v = (pessoa.value or "").strip()
-        if v.isdigit():
-            pid = int(v)
+        pid, nome = _ler_pessoa(con, pessoa)
+        bloco_nova.visible = bool(nome) and pid is None
+        aviso_nova.value = f"\"{nome}\" ainda não tem cadastro. Cadastre aqui mesmo:"
+        if pid:
             deve = em.deve_total(con, pid)
             pt = em.pontualidade(con, pid)
             info_pessoa.value = (f"Já deve {brl(deve)} em empréstimos. " if deve else "Não deve nada hoje. ") + pt.texto
         else:
             info_pessoa.value = ""
-        if _montado(info_pessoa):
-            info_pessoa.update()
+        info_pessoa.visible = bool(info_pessoa.value)
+        if _montado(topo):
+            topo.update()
 
+    def cadastrar_pessoa():
+        pid, nome = _ler_pessoa(con, pessoa)
+        if nome and pid is None:
+            pid = ps.criar_rapido(con, nome, telefone.value or "")
+            pessoa.options.append(ft.DropdownOption(key=str(pid), text=nome))
+            pessoa.value = str(pid)
+        mudou_pessoa()
+        info_pessoa.value = f"Cadastro de {nome} feito. {info_pessoa.value}"
+        topo.update()
+
+    topo = ft.Column([ft.Row([pessoa]), bloco_nova, info_pessoa], spacing=8)
     pessoa.on_select = mudou_pessoa
+    pessoa.on_text_change = mudou_pessoa
     for c in (valor, data, taxa, combinada):
         c.on_blur = atualizar
     n.on_blur = refazer_datas
@@ -177,24 +199,39 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
     refazer_datas()
 
     def salvar(e):
+        onde = "topo"
         try:
-            pid = _pessoa_escolhida(con, pessoa)
-            cap = para_centavos(valor.value or "")
+            pid, nome = _ler_pessoa(con, pessoa)
+            if not nome:
+                raise ValueError(SEM_PESSOA)
+            if not (valor.value or "").strip():
+                raise ValueError("Digite o valor emprestado.")
+            cap, dia, tx = para_centavos(valor.value or ""), para_iso(data.value or ""), em.para_taxa(taxa.value)
+            comb = _centavos_ou_none(combinada.value)
+            em.calcular(cap, dia, vencs(), tx, comb)  # confere tudo antes de cadastrar a pessoa nova
+            onde = "forma"
+            tx_atraso = em.para_taxa(atraso.value)
             forma, titular, banco = ler_forma()
             if not forma:
-                raise ValueError("Escolha a forma: cheque, nota promissória ou outro.")
-            eid = em.criar(con, pid, cap, para_iso(data.value or ""), vencs(), em.para_taxa(taxa.value),
-                           int(conta.value) if conta.value else None, _centavos_ou_none(combinada.value),
-                           em.para_taxa(atraso.value), freq["v"], obs.value or "", forma, titular, banco)
+                raise ValueError("Falta escolher a forma: cheque, nota promissória ou outro.")
+            if forma == "cheque" and not titular.strip():
+                raise ValueError("Informe de quem é o cheque.")
+            pid = pid or ps.criar_rapido(con, nome, telefone.value or "")
+            eid = em.criar(con, pid, cap, dia, vencs(), tx, int(conta.value) if conta.value else None, comb,
+                           tx_atraso, freq["v"], obs.value or "", forma, titular, banco)
         except ValueError as ex:
             _falhou(erro, ex)
+            # leva a janela até o que falta
+            app.page.run_task(rolagem.scroll_to, **({"scroll_key": "forma"} if onde == "forma" else {"offset": 0}),
+                              duration=300)
             return
         app.page.pop_dialog()
         app.recarregar()
         mostrar_acordo(app, eid)
 
-    _mostrar(app, "Novo empréstimo", ft.Column([_coluna(
-        ft.Row([pessoa]), info_pessoa,
+    forma_ctl.key = ft.ScrollKey("forma")
+    rolagem = ft.Column([ft.Container(_coluna(
+        topo,
         ft.Row([valor, data], spacing=12),
         ft.Row([taxa, n, primeiro], spacing=12),
         ft.Row([ft.Text("Frequência", size=12.5, color=p.texto_2), pilulas_freq], spacing=10),
@@ -202,7 +239,9 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
         ft.Text("Simulador (clique para escolher)", size=12, color=p.texto_2), simulador,
         t.card(p, previa, padding=14, raio=18),
         ft.Row([combinada, atraso], spacing=12),
-        forma_ctl, conta, obs, erro)], scroll=ft.ScrollMode.AUTO, height=560),
+        forma_ctl, conta, obs), padding=ft.Padding.only(top=8))], scroll=ft.ScrollMode.AUTO, height=540)
+    # o aviso de erro fica fora da rolagem, sempre à vista em cima do botão
+    _mostrar(app, "Novo empréstimo", ft.Column([rolagem, erro], spacing=8, tight=True),
         "Emprestar", salvar, "HANDSHAKE_ROUNDED", largura=640)
 
 

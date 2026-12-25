@@ -158,3 +158,26 @@ def test_perdao_vira_despesa_ajuda(con, cartao):
 def test_saldo_inicial_da_pessoa(con):
     pid = ps.salvar(con, ps.Pessoa(None, "Bia", saldo_inicial=25000, data_saldo_inicial="2026-12-01"))
     assert ps.saldo(con, pid, "2026-12") == 25000
+
+
+def test_campo_pessoa_vale_o_nome_a_vista(con):
+    """Digitar por cima de alguém já escolhido não pode gravar na pessoa anterior."""
+    import flet as ft
+
+    from lastro.ui.formularios_cartao import _ler_pessoa, _pessoa_escolhida
+    a = ps.criar_rapido(con, "Vitor Exemplo")
+    b = ps.salvar(con, ps.Pessoa(None, "Maria de Souza", apelido="Mari"))
+
+    def campo(valor, texto):
+        return ft.Dropdown(value=valor, text=texto)
+
+    assert _ler_pessoa(con, campo(str(a), None)) == (a, "Vitor Exemplo")
+    assert _ler_pessoa(con, campo(str(a), "Vitor Exemplo"))[0] == a
+    assert _ler_pessoa(con, campo(str(a), "mari"))[0] == b
+    assert _ler_pessoa(con, campo(None, "Maria de Souza"))[0] == b
+    assert _ler_pessoa(con, campo(str(a), "Viviane Nova")) == (None, "Viviane Nova")
+    assert _ler_pessoa(con, campo(str(a), "")) == (None, "")
+    nova = _pessoa_escolhida(con, campo(str(a), " Viviane Nova "))
+    assert nova not in (a, b) and ps.obter(con, nova).nome == "Viviane Nova"
+    with pytest.raises(ValueError):
+        _pessoa_escolhida(con, campo(None, ""))
