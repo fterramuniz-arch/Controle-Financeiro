@@ -51,10 +51,14 @@ def salvar(con: sqlite3.Connection, p: Pessoa) -> int:
     return p.id
 
 
-def criar_rapido(con: sqlite3.Connection, nome: str) -> int:
-    """Pessoa nova criada na hora, de dentro de uma compra."""
-    existente = con.execute("SELECT id FROM pessoas WHERE nome = ? COLLATE NOCASE", (nome.strip(),)).fetchone()
-    return existente[0] if existente else salvar(con, Pessoa(None, nome))
+def id_por_nome(con: sqlite3.Connection, nome: str) -> int | None:
+    r = con.execute("SELECT id FROM pessoas WHERE nome = ? COLLATE NOCASE", (nome.strip(),)).fetchone()
+    return r[0] if r else None
+
+
+def criar_rapido(con: sqlite3.Connection, nome: str, telefone: str = "") -> int:
+    """Pessoa nova criada na hora, de dentro de uma compra ou de um empréstimo."""
+    return id_por_nome(con, nome) or salvar(con, Pessoa(None, nome, telefone=telefone))
 
 
 def listar(con: sqlite3.Connection, incluir_inativas: bool = False) -> list[Pessoa]:
