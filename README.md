@@ -46,3 +46,4 @@ python -m pytest        # roda os testes
 | 9 | Painel completo e Análise | pronto |
 | 10 | Abas Despesas, Receitas e Balanço (gráficos de 12 meses) | pronto |
 | 11 | Ícone, atalhos e fixar na barra de tarefas (`lastro/windows.py`) | pronto |
+| 12 | Análise do cartão: este mês x mês passado (`lastro/analise_cartao.py`) | pronto |

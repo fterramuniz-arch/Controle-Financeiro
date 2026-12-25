@@ -1,4 +1,6 @@
-"""Tela Cartões e Pessoas: faturas, compras, pessoas, próximos meses e assinaturas."""
+"""Tela Cartões e Pessoas: faturas, compras, pessoas, próximos meses, assinaturas e análise."""
+
+import os
 
 import flet as ft
 
@@ -9,6 +11,7 @@ from lastro.datas import MESES, br, hoje_iso, mes_atual, mes_extenso, somar_mese
 from lastro.dinheiro import brl
 from lastro.ui import formularios_cartao as fc
 from lastro.ui import tema as t
+from lastro.ui.analise_cartao import AbaAnaliseCartao
 from lastro.ui.tela_lancamentos import seletor_mes
 
 SITUACAO_COR = {"Paga": t.VERDE, "Aberta": t.AZUL, "Fechada": "#8b5cf6", "Parcial": t.AMARELO,
@@ -16,7 +19,7 @@ SITUACAO_COR = {"Paga": t.VERDE, "Aberta": t.AZUL, "Fechada": "#8b5cf6", "Parcia
 
 
 class TelaCartoes:
-    aba = "faturas"
+    aba = os.environ.get("LASTRO_ABA_CARTOES", "faturas")  # a variável é só para a prévia
     mes = mes_atual()
     cartao_aberto: int | None = None
     pessoa_aberta: int | None = None
@@ -47,10 +50,12 @@ class TelaCartoes:
         abas = ft.Container(ft.Row([aba("faturas", "Faturas", "CREDIT_CARD_ROUNDED"),
                                     aba("pessoas", "Pessoas", "GROUP_ROUNDED"),
                                     aba("proximos", "Próximos meses", "CALENDAR_MONTH_ROUNDED"),
-                                    aba("assinaturas", "Assinaturas", "SUBSCRIPTIONS_ROUNDED")], spacing=2, tight=True),
+                                    aba("assinaturas", "Assinaturas", "SUBSCRIPTIONS_ROUNDED"),
+                                    aba("analise", "Análise", "INSIGHTS_ROUNDED")], spacing=2, tight=True),
                             bgcolor=p.card, border_radius=999, padding=5)
         corpo = {"faturas": self.aba_faturas, "pessoas": self.aba_pessoas, "proximos": self.aba_proximos,
-                 "assinaturas": self.aba_assinaturas}[cls.aba]()
+                 "assinaturas": self.aba_assinaturas,
+                 "analise": lambda: AbaAnaliseCartao(app, cls.mes).montar()}[cls.aba]()
         return ft.Column([topo, ft.Row([abas]), corpo], spacing=18)
 
     # ------------------------------------------------------------ faturas
