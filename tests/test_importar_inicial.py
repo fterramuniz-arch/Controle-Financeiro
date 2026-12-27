@@ -124,3 +124,15 @@ def test_refaz_cartao_e_registra_pagamento(con, tmp_path):
     assert [c.descricao for c in ct.listar_compras(con, cid)] == ["NOVA"]
     assert ct.fatura(con, cid, "2026-12").situacao() == "Paga"
     assert ct.fatura(con, cid, "2027-01").credito_anterior == 20000
+
+
+def test_divida_desconta_credito_de_pagamento_a_mais(con, tmp_path):
+    from lastro import cartoes as ct
+    base = {"nome": "Cartão W", "fechamento": 27, "vencimento": 31, "limite": 1000000}
+    dados = {"contas": [{"nome": "Conta W", "saldo_inicial": 0, "data_saldo_inicial": "2026-12-27"}],
+             "cartoes": [dict(base, mes_fatura="2026-12", compras=[
+                 {"descricao": "A", "valor_parcela": 10000, "parcela": 1, "parcelas": 2}],
+                 pagamentos=[{"mes": "2026-12", "data": "2026-12-18", "valor": 15000, "conta": "Conta W"}])]}
+    (tmp_path / "importar_w.json").write_text(json.dumps(dados), encoding="utf-8")
+    imp.verificar(con, tmp_path)
+    assert ct.divida_felipe(con, "2026-12") == 10000 - 5000

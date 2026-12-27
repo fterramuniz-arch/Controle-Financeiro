@@ -602,6 +602,7 @@ def divida_felipe(con: sqlite3.Connection, a_partir: str | None = None) -> int:
         total += sum(p.valor for p in lista if p.pessoa_id is None and p.mes >= mes)
         f = fatura(con, c.id, mes)
         total -= f.parte_felipe_paga
+        total -= fatura(con, c.id, somar_meses(mes, 1)).credito_anterior  # pagou a mais: abate a próxima
     return total
 
 
