@@ -106,3 +106,21 @@ def test_arquivo_com_chave_desconhecida_fica_esperando(con, tmp_path):
     arq.write_text(json.dumps({"coisa_nova": []}), encoding="utf-8")
     assert "versão mais nova" in imp.verificar(con, tmp_path)
     assert arq.exists()
+
+
+def test_refaz_cartao_e_registra_pagamento(con, tmp_path):
+    from lastro import cartoes as ct
+    base = {"nome": "Cartão Y", "fechamento": 27, "vencimento": 31, "limite": 1000000, "mes_fatura": "2026-12"}
+    (tmp_path / "importar_a.json").write_text(json.dumps({"cartoes": [dict(base, compras=[
+        {"descricao": "VELHA", "valor_parcela": 50000, "parcela": 1, "parcelas": 10}])]}), encoding="utf-8")
+    imp.verificar(con, tmp_path)
+    novo = {"contas": [{"nome": "Conta Y", "saldo_inicial": 0, "data_saldo_inicial": "2026-12-27"}],
+            "cartoes": [dict(base, zerar=True, compras=[
+                {"descricao": "NOVA", "valor_parcela": 10000, "parcela": 1, "parcelas": 1}],
+                pagamentos=[{"mes": "2026-12", "data": "2026-12-18", "valor": 30000, "conta": "Conta Y"}])]}
+    (tmp_path / "importar_b.json").write_text(json.dumps(novo), encoding="utf-8")
+    imp.verificar(con, tmp_path)
+    cid = ct.listar_cartoes(con)[0].id
+    assert [c.descricao for c in ct.listar_compras(con, cid)] == ["NOVA"]
+    assert ct.fatura(con, cid, "2026-12").situacao() == "Paga"
+    assert ct.fatura(con, cid, "2027-01").credito_anterior == 20000

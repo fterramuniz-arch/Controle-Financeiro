@@ -97,6 +97,12 @@ def importar_cartoes(con: sqlite3.Connection, dados: dict) -> int:
         else:
             cid = ct.salvar_cartao(con, ct.Cartao(None, c["nome"].strip(), c["fechamento"], c["vencimento"],
                                                   c.get("limite", 0), cor=c.get("cor", "#2563eb")))
+        if c.get("zerar"):  # refaz o cartão a partir da fatura do banco
+            with con:
+                ids = [r[0] for r in con.execute("SELECT id FROM compras WHERE cartao_id = ?", (cid,))]
+                for tabela in ("compra_donos", "compra_reajustes", "antecipacoes"):
+                    con.executemany(f"DELETE FROM {tabela} WHERE compra_id = ?", [(i,) for i in ids])
+                con.execute("DELETE FROM compras WHERE cartao_id = ?", (cid,))
         mes = c["mes_fatura"]
         for x in c["compras"]:
             donos = []
@@ -130,6 +136,12 @@ def importar_cartoes(con: sqlite3.Connection, dados: dict) -> int:
             with con:
                 con.execute("UPDATE compras SET cancelada_mes = ? WHERE id = ?", (x["a_partir"], r[0][0]))
             n += 1
+        for pg in c.get("pagamentos", []):
+            r = con.execute("SELECT id FROM contas WHERE nome = ? COLLATE NOCASE", (pg["conta"],)).fetchone()
+            if r is None:
+                raise ValueError(f"Conta não encontrada: {pg['conta']}")
+            ct.pagar(con, cid, pg["mes"], [ct.LinhaPagamento(pg["valor"], conta_id=r[0])], pg["data"],
+                     "Importado da fatura do banco")
         if c.get("disponivel") is not None:
             ct.corrigir_limite(con, cid, c["disponivel"])
     return n
@@ -206,8 +218,8 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
                                   "Faça o Pull no GitHub Desktop e abra de novo")
                     continue
                 n_emp = importar_emprestimos(con, dados) if dados.get("emprestimos") else 0
-                n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
                 n_cta = importar_contas(con, dados) if dados.get("contas") else 0
+                n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
                 n_div = importar_dividas(con, dados) if dados.get("dividas") else 0
                 n_rec = importar_receitas(con, dados) if dados.get("receitas") or dados.get("despesas") else 0
                 gravar_config(con, "importacoes", ",".join(sorted(feitos | {assinatura})))
