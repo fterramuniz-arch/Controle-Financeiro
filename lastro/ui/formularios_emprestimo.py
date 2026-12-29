@@ -77,10 +77,10 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
                                            "PERSON_ADD_ROUNDED")], spacing=12)], spacing=10),
         border=ft.Border.all(1.5, t.AZUL), border_radius=16, padding=14, visible=False)
     valor = t.campo(p, "Valor emprestado (R$)", "", "0,00", expand=True, prefix=ft.Text("R$ "), autofocus=True)
-    data = t.campo(p, "Data do empréstimo", br(hoje_iso()), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data do empréstimo", br(hoje_iso()), "dd/mm/aaaa", expand=True)
     taxa = t.campo(p, "Taxa (% ao mês)", em.taxa_texto(em.TAXA_PADRAO).rstrip("%"), width=150)
     n = t.campo(p, "Parcelas", "1", width=110)
-    primeiro = t.campo(p, "1º vencimento", br(_um_mes(hoje_iso())), "dd/mm/aaaa", expand=True)
+    primeiro = t.campo_data(p, "1º vencimento", br(_um_mes(hoje_iso())), "dd/mm/aaaa", expand=True)
     combinada = t.campo(p, "Parcela combinada (opcional)", "", "ex.: 380", expand=True, prefix=ft.Text("R$ "))
     atraso = t.campo(p, "Juros de atraso ao mês (%)", em.taxa_texto(em.ATRASO_PADRAO).rstrip("%"), expand=True)
     conta = _dropdown(p, "Saiu da conta", _conta_padrao(con), opcoes_contas(con), expand=True)
@@ -106,7 +106,7 @@ def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
             sugestao = [_iso_ou_none(c.value) or s for c, s in zip(campos_data, sugestao)]
         campos_data.clear()
         for k, d in enumerate(sugestao, start=1):
-            campos_data.append(t.campo(p, f"Parcela {k}", br(d), width=130, dense=True,
+            campos_data.append(t.campo_data(p, f"Parcela {k}", br(d), width=130, dense=True,
                                        disabled=freq["v"] != "personalizada", on_blur=atualizar))
         datas.controls = campos_data
         if _montado(datas):
@@ -277,7 +277,7 @@ def abrir_receber(app, parcela_id: int) -> None:
     e = em.obter(con, pa.emprestimo_id)
     hoje = hoje_iso()
     devido = em.devido(con, parcela_id, hoje)
-    data = t.campo(p, "Data", br(hoje), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data", br(hoje), "dd/mm/aaaa", expand=True)
     valor = t.campo(p, "Valor recebido (R$)", para_texto_campo(devido), expand=True, prefix=ft.Text("R$ "),
                     autofocus=True)
     conta = _dropdown(p, "Entrou na conta", e.conta_id or _conta_padrao(con), opcoes_contas(con), expand=True)
@@ -344,7 +344,7 @@ def abrir_antecipar(app, emprestimo_id: int) -> None:
         return
     quantas = t.campo(p, f"Quantas parcelas (1 a {len(futuras)})", str(len(futuras)), expand=True)
     taxa = t.campo(p, "Desconto ao mês (%)", em.taxa_texto(e.taxa).rstrip("%"), expand=True)
-    data = t.campo(p, "Data", br(hoje), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data", br(hoje), "dd/mm/aaaa", expand=True)
     combinado = t.campo(p, "Valor combinado (opcional)", "", expand=True, prefix=ft.Text("R$ "))
     conta = _dropdown(p, "Entrou na conta", e.conta_id or _conta_padrao(con), opcoes_contas(con), expand=True)
     resumo = ft.Text("", size=13, color=p.texto)
@@ -391,7 +391,7 @@ def abrir_prorrogar(app, parcela_id: int) -> None:
     con, p = app.con, app.p
     pa = em.obter_parcela(con, parcela_id)
     e = em.obter(con, pa.emprestimo_id)
-    nova = t.campo(p, "Novo vencimento", br(_um_mes(pa.vencimento)), "dd/mm/aaaa", expand=True, autofocus=True)
+    nova = t.campo_data(p, "Novo vencimento", br(_um_mes(pa.vencimento)), "dd/mm/aaaa", expand=True, autofocus=True)
     juros = t.campo(p, "Juros da prorrogação (R$)", "", expand=True, prefix=ft.Text("R$ "))
     conta = _dropdown(p, "Juros entraram na conta", e.conta_id or _conta_padrao(con), opcoes_contas(con),
                       expand=True)
@@ -447,10 +447,10 @@ def abrir_renegociar(app, emprestimo_id: int) -> None:
     e = em.obter(con, emprestimo_id)
     hoje = hoje_iso()
     saldo, atr, _cap = em.saldo_para_renegociar(con, emprestimo_id, hoje)
-    data = t.campo(p, "Data da renegociação", br(hoje), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data da renegociação", br(hoje), "dd/mm/aaaa", expand=True)
     taxa = t.campo(p, "Taxa nova ao mês (%)", em.taxa_texto(e.taxa).rstrip("%"), expand=True)
     n = t.campo(p, "Nº de parcelas", "3", expand=True)
-    primeiro = t.campo(p, "1º vencimento", br(_um_mes(hoje)), "dd/mm/aaaa", expand=True)
+    primeiro = t.campo_data(p, "1º vencimento", br(_um_mes(hoje)), "dd/mm/aaaa", expand=True)
     combinada = t.campo(p, "Parcela combinada (opcional)", "", expand=True, prefix=ft.Text("R$ "))
     previa = ft.Text("", size=13, color=p.texto)
     erro = _erro()

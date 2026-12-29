@@ -39,7 +39,7 @@ def abrir_divida(app, divida_id: int | None = None) -> None:
                        else "", expand=True, prefix=ft.Text("R$ "))
     saldo = t.campo(p, "Saldo devedor hoje", para_texto_campo(d.saldo_inicial) if d else "", expand=True,
                     prefix=ft.Text("R$ "), disabled=tem_mov)
-    data_saldo = t.campo(p, "Data desse saldo", br(d.data_saldo) if d else br(hoje_iso()), "dd/mm/aaaa",
+    data_saldo = t.campo_data(p, "Data desse saldo", br(d.data_saldo) if d else br(hoje_iso()), "dd/mm/aaaa",
                          expand=True, disabled=tem_mov)
     taxa = t.campo(p, "Taxa de juros (%)", _taxa_campo(d), "ex.: 0,9", expand=True)
     pil_taxa, est_taxa, _ = _pilulas(p, [("mes", "ao mês"), ("ano", "ao ano")], "mes", lambda v: atualizar())
@@ -176,7 +176,7 @@ def abrir_pagar(app, divida_id: int) -> None:
     prox = dv.proxima_parcela(con, d, hoje)
     valor = t.campo(p, "Valor pago (R$)", para_texto_campo(prox.valor) if prox.valor else "", expand=True,
                     prefix=ft.Text("R$ "), autofocus=True)
-    data = t.campo(p, "Data", br(hoje), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data", br(hoje), "dd/mm/aaaa", expand=True)
     conta = _dropdown(p, "Saiu da conta", d.conta_id or _conta_padrao(con), opcoes_contas(con), expand=True)
     obs = t.campo(p, "Observação (opcional)", "")
     resumo = ft.Text("", size=12.5, color=p.texto_2)
@@ -236,7 +236,7 @@ def abrir_amortizar(app, divida_id: int, valor_inicial: int | None = None, modo_
     d = dv.obter(con, divida_id)
     valor = t.campo(p, "Valor extra (R$)", para_texto_campo(valor_inicial) if valor_inicial else "", expand=True,
                     prefix=ft.Text("R$ "), autofocus=True)
-    data = t.campo(p, "Data", br(hoje_iso()), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data", br(hoje_iso()), "dd/mm/aaaa", expand=True)
     conta = _dropdown(p, "Saiu da conta", d.conta_id or _conta_padrao(con), opcoes_contas(con), expand=True)
     resumo = ft.Text("", size=13, color=p.texto)
     erro = _erro()
@@ -295,7 +295,7 @@ def abrir_corrigir(app, divida_id: int) -> None:
     d = dv.obter(con, divida_id)
     novo = t.campo(p, "Saldo devedor do extrato (R$)", para_texto_campo(dv.saldo(con, d)), expand=True,
                    prefix=ft.Text("R$ "), autofocus=True)
-    data = t.campo(p, "Data do extrato", br(hoje_iso()), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data do extrato", br(hoje_iso()), "dd/mm/aaaa", expand=True)
     restantes = t.campo(p, "Parcelas que faltam (opcional)", str(dv.parcelas_restantes(con, d) or ""), expand=True,
                         visible=bool(d.parcelas_totais))
     erro = _erro()
@@ -376,7 +376,7 @@ def abrir_bem(app, bem_id: int | None = None) -> None:
     b = pt.obter_bem(con, bem_id) if bem_id else None
     nome = t.campo(p, "Nome (ex.: Apartamento, Carro, FGTS)", b.nome if b else "", expand=True, autofocus=not b)
     valor = t.campo(p, "Valor (R$)", para_texto_campo(b.valor) if b else "", expand=True, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Data da avaliação", br(b.data_avaliacao) if b else br(hoje_iso()), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data da avaliação", br(b.data_avaliacao) if b else br(hoje_iso()), "dd/mm/aaaa", expand=True)
     dep = t.campo(p, "Perde por ano (%)", f"{b.depreciacao / 100:g}".replace(".", ",") if b and b.depreciacao else "",
                   "ex.: 10", expand=True)
     ligadas = [(x.id, x.nome) for x in dv.listar(con) if x.tipo in ("financiamento", "consorcio", "emprestimo", "outro")]

@@ -157,7 +157,7 @@ class TelaContas:
         banco = t.campo(p, "Banco", c.banco, "Ex.: Banco X", expand=True)
         saldo = t.campo(p, "Saldo inicial (R$)", para_texto_campo(c.saldo_inicial) if not nova else "",
                         "0,00", expand=True, prefix=ft.Text("R$ "))
-        data = t.campo(p, "Data do saldo", br(c.data_saldo_inicial), "dd/mm/aaaa", expand=True)
+        data = t.campo_data(p, "Data do saldo", br(c.data_saldo_inicial), "dd/mm/aaaa", expand=True)
         disponivel = ft.Switch(value=c.no_disponivel, active_color=t.AZUL)
         erro = ft.Text("", color=t.VERMELHO, size=13, weight=ft.FontWeight.W_600)
 
@@ -251,7 +251,7 @@ class TelaContas:
         app, p = self.app, self.app.p
         atual = contas.saldo(app.con, c.id)
         valor = t.campo(p, "Saldo que o banco mostra (R$)", "", autofocus=True, text_size=22, prefix=ft.Text("R$ "))
-        data = t.campo(p, "Data", br(hoje_iso()), "dd/mm/aaaa")
+        data = t.campo_data(p, "Data", br(hoje_iso()), ao_mudar=lambda e: calcular())
         diferenca = ft.Text("", size=15, weight=ft.FontWeight.W_700, color=p.texto)
         como = {"v": "ajuste"}
         erro = ft.Text("", color=t.VERMELHO, size=13, weight=ft.FontWeight.W_600)
@@ -271,7 +271,6 @@ class TelaContas:
             diferenca.update()
 
         valor.on_change = calcular
-        data.on_change = calcular
         opcoes = ft.RadioGroup(value="ajuste", on_change=lambda e: como.update(v=e.control.value), content=ft.Column([
             ft.Radio(value="ajuste", label="Ajuste de saldo (não entra no balanço do mês). Recomendado."),
             ft.Radio(value="esquecido", label="Foi um lançamento que esqueci (entra no balanço do mês)."),

@@ -1,5 +1,6 @@
 """Datas no formato brasileiro (dd/mm/aaaa) e ISO no banco."""
 
+import re
 from datetime import date, datetime
 
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
@@ -32,6 +33,58 @@ def para_iso(texto: str) -> str:
         return date(a, m, d).isoformat()
     except (ValueError, IndexError):
         raise ValueError(f"data inválida: {texto}")
+
+
+def para_mes(texto: str) -> str:
+    """'01/2027', '1/27', '012027' ou a data completa '20/01/2027' -> '2027-01'."""
+    s = (texto or "").strip().replace("-", "/").replace(".", "/")
+    partes = [x for x in s.split("/") if x]
+    try:
+        if len(partes) == 3 or (len(partes) == 1 and len(s) == 8):
+            return para_iso(s)[:7]
+        if len(partes) == 1 and len(s) in (4, 6):
+            partes = [s[:2], s[2:]]
+        m, a = (int(x) for x in partes)
+        if a < 100:
+            a += 2000
+        return date(a, m, 1).isoformat()[:7]
+    except ValueError:
+        raise ValueError(f"Mês inválido: {texto}. Use mês/ano, por exemplo 03/2027.") from None
+
+
+def ultimo_mes_ate(texto: str, dia: int) -> str:
+    """Último mês de uma repetição no dia `dia` que vai "até" o texto (mês/ano ou data completa).
+
+    Repetição no dia 20 "até 10/03/2027" para em fevereiro, porque 20/03 já passou do limite."""
+    mes = para_mes(texto)
+    try:
+        limite = para_iso(texto)
+    except ValueError:
+        return mes
+    partes = [x for x in re.split(r"\D+", texto) if x]
+    completa = len(partes) == 3 or (len(partes) == 1 and len(partes[0]) == 8)
+    return somar_meses(mes, -1) if completa and data_no_mes(mes, dia) > limite else mes
+
+
+def com_barras(texto: str, antes: str = "", so_mes: bool = False) -> str:
+    """Coloca as barras da data enquanto a pessoa digita: "2001" -> "20/01/".
+
+    `antes` é o que estava no campo: ao apagar ou corrigir no meio, o texto fica como está.
+    Com `so_mes`, o formato é mm/aaaa, mas uma data completa também vale."""
+    if antes.startswith(texto):
+        return texto  # apagando
+    if not texto.isdigit() and not texto.startswith(antes):
+        return texto  # corrigindo no meio
+    partes = re.split(r"\D+", texto)
+    if len(partes[0]) > 2 and len(partes) > 1:
+        return texto  # outro formato (2027-01-20)
+    digitos = "".join(x.zfill(2) if x and k < len(partes) - 1 else x for k, x in enumerate(partes))[:8]
+    if so_mes and len(digitos) <= 6 and digitos[:2] <= "12":
+        cortes = [digitos[:2], digitos[2:]]
+    else:
+        cortes = [digitos[:2], digitos[2:4], digitos[4:]]
+    # a barra aparece assim que o pedaço fica completo
+    return "/".join(x for k, x in enumerate(cortes) if k == 0 or len(cortes[k - 1]) == 2)
 
 
 def br(iso: str) -> str:
