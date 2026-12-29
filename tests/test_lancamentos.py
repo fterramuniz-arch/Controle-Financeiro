@@ -181,6 +181,23 @@ def test_conferencia_ajuste_fora_do_balanco(con):
     assert contas.ultima_conferencia(con, a) == HOJE
 
 
+def test_editar_saldo_nao_cria_movimentacao(con):
+    a, b = conta(con, "A"), conta(con, "B", 0)
+    lanc.salvar(con, item(efetivado=True, conta_id=a, valor=1000))
+    contas.transferir(con, contas.Transferencia(None, a, b, 2000, HOJE))
+    antes, ext_antes = lanc.itens_do_mes(con, MES), contas.extrato(con, a)
+    n = con.execute("SELECT count(*) FROM lancamentos").fetchone()[0]
+    for novo in (256636, 0, -500):
+        contas.editar_saldo(con, a, novo)
+        assert contas.saldo(con, a) == novo and contas.extrato(con, a)[0].saldo == novo
+    assert lanc.itens_do_mes(con, MES) == antes
+    assert con.execute("SELECT count(*) FROM lancamentos").fetchone()[0] == n
+    assert [(l.descricao, l.tipo) for l in contas.extrato(con, a)] == [(l.descricao, l.tipo) for l in ext_antes]
+    assert contas.saldo(con, b) == 2000 and contas.ultima_conferencia(con, a) == HOJE
+    lanc.salvar(con, item(efetivado=True, conta_id=a, valor=300))   # o que vier depois continua contando
+    assert contas.saldo(con, a) == -800
+
+
 def test_extrato_saldo_linha_a_linha(con):
     a, b = conta(con, "A"), conta(con, "B", 0)
     lanc.salvar(con, item(efetivado=True, conta_id=a, valor=1000))

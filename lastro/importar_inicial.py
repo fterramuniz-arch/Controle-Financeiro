@@ -27,6 +27,9 @@ Dívidas (campos da classe Divida; "bem" opcional vira patrimônio ligado à dí
 {"dividas": [{"nome": "Financiamento da casa", "tipo": "financiamento", "saldo_inicial": 100000, "data_saldo": "2026-12-16",
               "sistema": "sac", "taxa": 7890, "parcelas_totais": 420, "parcelas_pagas": 28, "dia": 5,
               "bem": {"nome": "Casa", "tipo": "imovel", "valor": 5910000, "data_avaliacao": "2026-12-16"}}]}
+
+Saldos de contas que já existem (muda o saldo sem criar movimentação):
+{"saldos": [{"conta": "Banco X", "saldo": 123456}]}
 """
 from __future__ import annotations
 
@@ -45,7 +48,8 @@ from lastro.dinheiro import brl
 
 ARQUIVO = "importar_emprestimos.json"
 PADRAO = "importar_*.json"
-CHAVES = {"versao", "reenvio", "emprestimos", "cartoes", "receitas", "despesas", "dividas", "contas"}
+CHAVES = {"versao", "reenvio", "emprestimos", "cartoes", "receitas", "despesas", "dividas", "contas",
+          "saldos"}
 
 
 OBS_SEM_DATA = "Importada da fatura (data da compra não informada)"
@@ -180,6 +184,20 @@ def importar_contas(con: sqlite3.Connection, dados: dict) -> int:
     return n
 
 
+def importar_saldos(con: sqlite3.Connection, dados: dict) -> int:
+    """Edita o saldo das contas sem criar movimentação. Se faltar alguma conta, não mexe em nenhuma."""
+    from lastro import contas as cs
+    ids = []
+    for x in dados.get("saldos", []):
+        r = con.execute("SELECT id FROM contas WHERE nome = ? COLLATE NOCASE", (x["conta"],)).fetchone()
+        if r is None:
+            raise ValueError(f"Conta não encontrada: {x['conta']}")
+        ids.append((r[0], x["saldo"]))
+    for conta_id, valor in ids:
+        cs.editar_saldo(con, conta_id, valor)
+    return len(ids)
+
+
 def importar_dividas(con: sqlite3.Connection, dados: dict) -> int:
     """Cria dívidas (financiamento, consórcio...) e o bem ligado, se vier. Devolve quantas entraram."""
     from lastro import dividas as dv
@@ -222,11 +240,14 @@ def verificar(con: sqlite3.Connection, pasta: Path | None = None) -> str | None:
                 n_cmp = importar_cartoes(con, dados) if dados.get("cartoes") else 0
                 n_div = importar_dividas(con, dados) if dados.get("dividas") else 0
                 n_rec = importar_receitas(con, dados) if dados.get("receitas") or dados.get("despesas") else 0
+                n_sal = importar_saldos(con, dados) if dados.get("saldos") else 0  # por último: é o saldo final
                 gravar_config(con, "importacoes", ",".join(sorted(feitos | {assinatura})))
                 if n_emp:
                     frases.append(f"{n_emp} empréstimo(s) importado(s)")
                 if n_cta:
                     frases.append(f"{n_cta} conta(s) criada(s) ou acertada(s)")
+                if n_sal:
+                    frases.append(f"{n_sal} saldo(s) de conta alterado(s)")
                 if n_div:
                     frases.append(f"{n_div} dívida(s) importada(s)")
                 if n_rec:

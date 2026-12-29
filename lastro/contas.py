@@ -249,6 +249,21 @@ def conferir(con: sqlite3.Connection, conta_id: int, saldo_banco: int, data: str
     return dif
 
 
+def editar_saldo(con: sqlite3.Connection, conta_id: int, novo_saldo: int) -> int:
+    """Deixa o saldo da conta igual ao informado, sem criar movimentação nenhuma.
+
+    A diferença entra no saldo inicial: extrato, lançamentos e balanço do mês não ganham linha nova.
+    Fica anotado como conferência (sem lançamento). Devolve a diferença (novo − antigo).
+    """
+    from lastro.datas import hoje_iso
+    dif = novo_saldo - saldo(con, conta_id)
+    with con:
+        con.execute("UPDATE contas SET saldo_inicial = saldo_inicial + ? WHERE id = ?", (dif, conta_id))
+        con.execute("INSERT INTO conferencias (conta_id, data, saldo_banco, diferenca, lancamento_id) "
+                    "VALUES (?, ?, ?, ?, NULL)", (conta_id, hoje_iso(), novo_saldo, dif))
+    return dif
+
+
 def ultima_conferencia(con: sqlite3.Connection, conta_id: int) -> str | None:
     r = con.execute("SELECT max(data) FROM conferencias WHERE conta_id = ?", (conta_id,)).fetchone()
     return r[0]

@@ -97,7 +97,7 @@ class TelaContas:
         valor = contas.saldo(self.app.con, c.id)
         menu = ft.PopupMenuButton(
             icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2,
-            items=[ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
+            items=[ft.PopupMenuItem(content=ft.Text("Editar conta"), icon=ft.Icons.EDIT_ROUNDED,
                                     on_click=lambda e: self.abrir_formulario(c)),
                    ft.PopupMenuItem(content=ft.Text("Desativar"), icon=ft.Icons.ARCHIVE_ROUNDED,
                                     on_click=lambda e: self.desativar(c))])
@@ -135,7 +135,8 @@ class TelaContas:
                 ft.Text(f"Última conferência: {br(ultima)}" if ultima else
                         f"Saldo inicial de {brl(c.saldo_inicial)} em {br(c.data_saldo_inicial)}",
                         size=12, color=p.texto_3),
-                ft.Row([acao("FACT_CHECK_ROUNDED", "Conferir", lambda e: self.abrir_conferencia(c)),
+                ft.Row([acao("EDIT_ROUNDED", "Editar saldo", lambda e: self.abrir_editar_saldo(c)),
+                        acao("FACT_CHECK_ROUNDED", "Conferir", lambda e: self.abrir_conferencia(c)),
                         acao("LIST_ALT_ROUNDED", "Extrato", lambda e: self.abrir_extrato(c)),
                         acao("TRENDING_UP_ROUNDED", "Rendeu", lambda e: self.abrir_rendeu(c))], spacing=6, wrap=True),
             ], spacing=8)),
@@ -214,6 +215,37 @@ class TelaContas:
     def reativar(self, conta_id: int) -> None:
         contas.reativar(self.app.con, conta_id)
         self.app.recarregar()
+
+    def abrir_editar_saldo(self, c: contas.Conta) -> None:
+        app, p = self.app, self.app.p
+        atual = contas.saldo(app.con, c.id)
+        valor = t.campo(p, "Novo saldo (R$)", para_texto_campo(atual), autofocus=True, text_size=22,
+                        prefix=ft.Text("R$ "))
+        erro = ft.Text("", color=t.VERMELHO, size=13, weight=ft.FontWeight.W_600)
+
+        def salvar(e):
+            try:
+                novo = para_centavos(valor.value or "")
+            except ValueError:
+                erro.value = "Confira o saldo. Exemplo: 1.234,56"
+                erro.update()
+                return
+            contas.editar_saldo(app.con, c.id, novo)
+            app.page.pop_dialog()
+            app.recarregar()
+            t.aviso(app.page, f"Saldo de {c.nome} alterado para {brl(novo)}.")
+
+        valor.on_submit = salvar
+        app.page.show_dialog(t.dialogo(p, f"Editar saldo de {c.nome}", ft.Column([
+            ft.Text(f"Saldo atual no Lastro: {brl(atual)}", color=p.texto_2),
+            valor,
+            ft.Text("Só o saldo muda. Nenhuma movimentação é criada e o balanço do mês continua igual.",
+                    size=13, color=p.texto_2),
+            erro,
+        ], spacing=14, tight=True, horizontal_alignment=ft.CrossAxisAlignment.STRETCH), [
+            ft.TextButton("Cancelar", on_click=lambda e: app.page.pop_dialog()),
+            t.botao_primario("Salvar", salvar, "CHECK_ROUNDED"),
+        ]))
 
     def abrir_conferencia(self, c: contas.Conta) -> None:
         app, p = self.app, self.app.p
