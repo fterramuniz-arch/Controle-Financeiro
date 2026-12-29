@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 import flet as ft
 
+from lastro.datas import com_barras
+
 AZUL_MARINHO = "#0b1530"
 AZUL_MARINHO_2 = "#163a6b"
 AZUL = "#2563eb"
@@ -108,6 +110,25 @@ def campo(p: Paleta, rotulo: str, valor: str = "", dica: str = "", **kw) -> ft.T
                   label_style=ft.TextStyle(color=p.texto_2))
     opcoes.update(kw)
     return ft.TextField(label=rotulo, value=valor, hint_text=dica, **opcoes)
+
+
+def campo_data(p: Paleta, rotulo: str, valor: str = "", dica: str = "dd/mm/aaaa", so_mes: bool = False,
+               ao_mudar=None, **kw) -> ft.TextField:
+    """Campo de data que coloca as barras sozinho: basta digitar os números."""
+    antes = {"v": valor}
+
+    def mudou(e):
+        novo = com_barras(c.value or "", antes["v"], so_mes)
+        antes["v"] = novo
+        if novo != c.value:
+            c.value = novo
+            c.selection = ft.TextSelection(base_offset=len(novo), extent_offset=len(novo))
+            c.update()
+        if ao_mudar:
+            ao_mudar(e)
+
+    c = campo(p, rotulo, valor, dica, on_change=mudou, **kw)
+    return c
 
 
 def seletor_cor(p: Paleta, atual: str, ao_mudar) -> ft.Row:

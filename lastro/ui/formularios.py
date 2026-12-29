@@ -9,7 +9,7 @@ from lastro import categorias as cat
 from lastro import contas
 from lastro import lancamentos as lanc
 from lastro import orcamento as orc
-from lastro.datas import br, hoje_iso, para_iso
+from lastro.datas import br, hoje_iso, mes_de, para_iso, ultimo_mes_ate
 from lastro.dinheiro import brl, para_centavos, para_texto_campo
 from lastro.ui import tema as t
 
@@ -93,14 +93,15 @@ def abrir_lancamento(app, tipo: str = "despesa", item: lanc.Item | None = None, 
 
     valor = t.campo(p, "Valor (R$)", para_texto_campo(i.valor) if i.valor else "", "0,00", autofocus=True,
                     text_size=22, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Data", br(i.data), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data", br(i.data), expand=True,
+                        ao_mudar=lambda e: ajustar_situacao_pela_data())
     descricao = t.campo(p, "Descrição", i.descricao, "Ex.: Mercado")
     sugestoes = ft.Row(wrap=True, spacing=6, run_spacing=6)
     categoria = _dropdown(p, "Categoria", i.categoria_id, cat.opcoes(con, i.tipo), expand=True, editable=True)
     conta = _dropdown(p, "Conta", i.conta_id, opcoes_contas(con), expand=True)
     obs = t.campo(p, "Observação (opcional)", i.obs, multiline=True, min_lines=1, max_lines=3)
     parcelas = t.campo(p, "Nº de parcelas", "3", width=150, visible=False)
-    ate = t.campo(p, "Repetir até (mm/aaaa, opcional)", "", "sem fim", expand=True, visible=False)
+    ate = t.campo_data(p, "Repetir até (mês/ano ou data, opcional)", "", "sem fim", so_mes=True, expand=True, visible=False)
     varia = ft.Switch(label="Valor varia (prever pela média dos últimos 3 meses)", value=False, visible=False,
                       active_color=t.AZUL, label_text_style=ft.TextStyle(color=p.texto_2, size=13))
     erro = ft.Text("", color=t.VERMELHO, size=13, weight=ft.FontWeight.W_600)
@@ -129,8 +130,6 @@ def abrir_lancamento(app, tipo: str = "despesa", item: lanc.Item | None = None, 
         if alvo != sit_estado["v"]:
             sit_escolher(alvo)
             estado["mexeu_situacao"] = False
-
-    data.on_change = lambda e: ajustar_situacao_pela_data()
 
     def atalho_data(dias):
         data.value = br((date.today() - timedelta(days=dias)).isoformat())
@@ -232,7 +231,9 @@ def abrir_lancamento(app, tipo: str = "despesa", item: lanc.Item | None = None, 
         elif estado["repetir"] == "mes":
             fim = None
             if (ate.value or "").strip():
-                fim = para_iso("01/" + ate.value.strip())[:7]
+                fim = ultimo_mes_ate(ate.value.strip(), int(novo_item.data[8:10]))
+                if fim < mes_de(novo_item.data):
+                    raise ValueError("O \"Repetir até\" está antes da data do lançamento.")
             lanc.criar_repeticao(con, novo_item, fim, estimar=bool(varia.value))
             concluir("Repetição criada. Ela aparece todo mês.", novo_item)
         else:
@@ -304,7 +305,7 @@ def abrir_efetivar(app, i: lanc.Item, ao_salvar=None) -> None:
     con, p = app.con, app.p
     valor = t.campo(p, "Valor pago (R$)" if i.tipo == "despesa" else "Valor recebido (R$)",
                     para_texto_campo(i.valor), autofocus=True, text_size=22, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Data", br(min(i.data, hoje_iso())), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data", br(min(i.data, hoje_iso())), "dd/mm/aaaa", expand=True)
     conta = _dropdown(p, "Conta", i.conta_id, opcoes_contas(con), expand=True)
     parcial = ft.Switch(label="Foi só uma parte (o resto continua em aberto)", value=False, active_color=t.AZUL,
                         label_text_style=ft.TextStyle(color=p.texto_2, size=13))
@@ -355,7 +356,7 @@ def abrir_transferencia(app, de_conta: int | None = None, ao_salvar=None,
     de.on_select = trocar_de
     valor = t.campo(p, "Valor (R$)", para_texto_campo(tr.valor) if tr.valor else "", autofocus=True,
                     text_size=22, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Data", br(min(tr.data, hoje_iso()) if tr.virtual else tr.data), "dd/mm/aaaa")
+    data = t.campo_data(p, "Data", br(min(tr.data, hoje_iso()) if tr.virtual else tr.data), "dd/mm/aaaa")
     obs = t.campo(p, "Observação (opcional)", tr.obs)
     erro = ft.Text("", color=t.VERMELHO, size=13, weight=ft.FontWeight.W_600)
     estado = {"avisou": False}

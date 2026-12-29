@@ -6,29 +6,12 @@ from lastro import cartoes as ct
 from lastro import categorias as cat
 from lastro import lancamentos as lanc
 from lastro import pessoas as ps
-from lastro.datas import br, hoje_iso, mes_extenso, para_iso, somar_meses
+from lastro.datas import br, hoje_iso, mes_extenso, para_iso, para_mes, somar_meses
 from lastro.dinheiro import brl, para_centavos, para_texto_campo
 from lastro.ui import tema as t
 from lastro.ui.formularios import _dropdown, _pilulas, opcoes_contas
 
 EU = "eu"
-
-
-def _para_mes(texto: str) -> str:
-    """'01/2027', '1/27', '012027' -> '2027-01'."""
-    s = texto.strip().replace("-", "/").replace(".", "/")
-    if "/" in s:
-        m, a = s.split("/", 1)
-    elif len(s) in (4, 6):
-        m, a = s[:2], s[2:]
-    else:
-        raise ValueError("Mês inválido. Use mm/aaaa.")
-    m, a = int(m), int(a)
-    if a < 100:
-        a += 2000
-    if not 1 <= m <= 12:
-        raise ValueError("Mês inválido. Use mm/aaaa.")
-    return f"{a:04d}-{m:02d}"
 
 
 def _mes_br(mes: str) -> str:
@@ -165,7 +148,7 @@ def abrir_compra(app, compra: ct.Compra | None = None, cartao_id: int | None = N
 
     valor = t.campo(p, "Valor total (R$)", para_texto_campo(c.valor) if c.valor else "", autofocus=True,
                     text_size=22, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Data da compra", br(c.data), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data da compra", br(c.data), "dd/mm/aaaa", expand=True)
     cartao = _dropdown(p, "Cartão", c.cartao_id, [(x.id, x.nome) for x in cartoes], expand=True)
     descricao = t.campo(p, "Descrição", c.descricao, "Ex.: Mercado")
     categoria = _dropdown(p, "Categoria (da sua parte)", c.categoria_id, cat.opcoes(con, "despesa"), expand=True)
@@ -176,7 +159,7 @@ def abrir_compra(app, compra: ct.Compra | None = None, cartao_id: int | None = N
                           active_color=t.AZUL, label_text_style=ft.TextStyle(color=p.texto_2, size=13))
     parc_atual = t.campo(p, "Parcela que vem agora", str(c.parcela_inicial) if c.parcela_inicial > 1 else "",
                          "Ex.: 4", expand=True)
-    mes_atual_parc = t.campo(p, "Na fatura de (mm/aaaa)", "", "Ex.: 01/2027", expand=True)
+    mes_atual_parc = t.campo_data(p, "Na fatura de (mm/aaaa)", "", "Ex.: 01/2027", so_mes=True, expand=True)
     linha_andamento = ft.Row([parc_atual, mes_atual_parc], spacing=12, visible=andamento.value)
     andamento.on_change = lambda e: (setattr(linha_andamento, "visible", bool(andamento.value)), linha_andamento.update())
     bloco_parc = ft.Column([ft.Row([n_parc], spacing=12), andamento, linha_andamento], spacing=8,
@@ -276,7 +259,7 @@ def abrir_compra(app, compra: ct.Compra | None = None, cartao_id: int | None = N
                 k = int(parc_atual.value or 0)
                 if not 1 <= k <= c.parcelas:
                     raise ValueError("A parcela de agora precisa estar entre 1 e o total.")
-                ct.compra_em_andamento(con, c, k, _para_mes(mes_atual_parc.value or ""))
+                ct.compra_em_andamento(con, c, k, para_mes(mes_atual_parc.value or ""))
             else:
                 if not novo:
                     cartao_obj = ct.obter_cartao(con, c.cartao_id)
@@ -300,13 +283,13 @@ def abrir_compra(app, compra: ct.Compra | None = None, cartao_id: int | None = N
 def abrir_reajuste(app, compra: ct.Compra) -> None:
     p = app.p
     valor = t.campo(p, "Novo valor por mês (R$)", "", autofocus=True, text_size=20, prefix=ft.Text("R$ "))
-    mes = t.campo(p, "A partir da fatura de (mm/aaaa)", _mes_br(somar_meses(ct.fatura_aberta(
-        ct.obter_cartao(app.con, compra.cartao_id)), 0)))
+    mes = t.campo_data(p, "A partir da fatura de (mm/aaaa)", _mes_br(somar_meses(ct.fatura_aberta(
+        ct.obter_cartao(app.con, compra.cartao_id)), 0)), "mm/aaaa", so_mes=True)
     erro = _erro()
 
     def salvar(e):
         try:
-            ct.reajustar_fixo(app.con, compra.id, _para_mes(mes.value or ""), para_centavos(valor.value or ""))
+            ct.reajustar_fixo(app.con, compra.id, para_mes(mes.value or ""), para_centavos(valor.value or ""))
         except ValueError as ex:
             _falhou(erro, ex)
             return
@@ -323,7 +306,7 @@ def abrir_estorno(app, compra: ct.Compra) -> None:
                       active_color=t.AZUL, label_text_style=ft.TextStyle(color=p.texto_2, size=13))
     valor = t.campo(p, "Valor estornado (R$)", "", prefix=ft.Text("R$ "), visible=False)
     total.on_change = lambda e: (setattr(valor, "visible", not total.value), valor.update())
-    data = t.campo(p, "Data do estorno", br(hoje_iso()), "dd/mm/aaaa")
+    data = t.campo_data(p, "Data do estorno", br(hoje_iso()), "dd/mm/aaaa")
     erro = _erro()
 
     def salvar(e):
@@ -383,7 +366,7 @@ def abrir_pagamento(app, cartao_id: int, mes: str) -> None:
     linhas: list[dict] = []
     caixa = ft.Column(spacing=8)
     resumo = ft.Text("", size=13, color=p.texto_2)
-    data = t.campo(p, "Data do pagamento", br(min(hoje_iso(), f.vencimento) if f.vencimento < hoje_iso()
+    data = t.campo_data(p, "Data do pagamento", br(min(hoje_iso(), f.vencimento) if f.vencimento < hoje_iso()
                                              else hoje_iso()), "dd/mm/aaaa")
     erro = _erro()
     quem_opcoes = [(f"c{k}", f"Eu, da conta {n}") for k, n in contas_] + \
@@ -471,7 +454,7 @@ def abrir_pessoa(app, pessoa: ps.Pessoa | None = None) -> None:
     telefone = t.campo(p, "Telefone (opcional)", x.telefone, expand=True)
     saldo = t.campo(p, "Já devia antes do app (R$)", para_texto_campo(x.saldo_inicial) if x.saldo_inicial else "",
                     "0,00", expand=True, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Desde (data)", br(x.data_saldo_inicial) if x.data_saldo_inicial else br(hoje_iso()),
+    data = t.campo_data(p, "Desde (data)", br(x.data_saldo_inicial) if x.data_saldo_inicial else br(hoje_iso()),
                    expand=True)
     erro = _erro()
 
@@ -504,7 +487,7 @@ def abrir_movimento_pessoa(app, pessoa_id: int, tipo: str) -> None:
                "perdoar": f"Deixar pra lá: {nome}"}
     valor = t.campo(p, "Valor (R$)", para_texto_campo(deve) if tipo == "perdoar" and deve > 0 else "",
                     autofocus=True, text_size=20, prefix=ft.Text("R$ "))
-    data = t.campo(p, "Data", br(hoje_iso()), "dd/mm/aaaa", expand=True)
+    data = t.campo_data(p, "Data", br(hoje_iso()), "dd/mm/aaaa", expand=True)
     conta = _dropdown(p, "Entrou na conta" if tipo == "receber" else "Saiu da conta", None, opcoes_contas(con),
                       expand=True, visible=tipo != "perdoar")
     obs = t.campo(p, "Observação (opcional)", "")
