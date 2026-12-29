@@ -621,21 +621,29 @@ def renegociar(con: sqlite3.Connection, emprestimo_id: int, data: str, venciment
     return novo
 
 
-def perdoar(con: sqlite3.Connection, emprestimo_id: int, data: str, obs: str = "") -> int:
-    """Perdoa o que falta: os juros não recebidos saem do Contratado e tudo sai do patrimônio."""
-    abertas = parcelas(con, emprestimo_id, so_abertas=True)
+def perdoar(con: sqlite3.Connection, emprestimo_id: int, data: str, obs: str = "",
+            parcela_id: int | None = None) -> int:
+    """Perdoa o que falta de uma parcela (parcela_id) ou do empréstimo inteiro (sem parcela_id).
+    Os juros não recebidos saem do Contratado e tudo sai do patrimônio."""
+    abertas = [p for p in parcelas(con, emprestimo_id, so_abertas=True) if parcela_id in (None, p.id)]
     if not abertas:
         raise ValueError("Não há saldo para perdoar.")
     saldo = sum(p.saldo for p in abertas)
     juros = sum(max(0, p.juros - p.pago_juros) for p in abertas)
     antes = _foto(con, emprestimo_id)
     with con:
-        con.execute("UPDATE emprestimo_parcelas SET situacao = 'perdoada', quitada_em = ? WHERE emprestimo_id = ? "
-                    "AND situacao = 'aberta'", (data, emprestimo_id))
-        con.execute("UPDATE emprestimos SET situacao = 'perdoado' WHERE id = ?", (emprestimo_id,))
+        con.executemany("UPDATE emprestimo_parcelas SET situacao = 'perdoada', quitada_em = ? WHERE id = ?",
+                        [(data, p.id) for p in abertas])
+        if parcela_id is None:
+            con.execute("UPDATE emprestimos SET situacao = 'perdoado' WHERE id = ?", (emprestimo_id,))
+            quais = f" de {len(abertas)} parcela(s)"
+        else:
+            _atualizar_situacao(con, emprestimo_id)
+            quais = f" da parcela {abertas[0].numero}/{abertas[0].total_parcelas}"
         ev = _evento(con, emprestimo_id, "perdao", data,
-                     f"Perdoou {brl(saldo)} ({brl(juros)} de juros e {brl(saldo - juros)} de capital)"
-                     + (f" · {obs.strip()}" if obs.strip() else ""), antes, contratado=-juros, carteira=-saldo)
+                     f"Perdoou {brl(saldo)}{quais} ({brl(juros)} de juros e {brl(saldo - juros)} de capital)"
+                     + (f" · {obs.strip()}" if obs.strip() else ""), antes, contratado=-juros, carteira=-saldo,
+                     parcela_id=parcela_id)
     return ev
 
 
