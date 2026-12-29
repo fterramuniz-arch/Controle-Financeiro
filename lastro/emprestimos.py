@@ -672,13 +672,19 @@ def recebido_no_mes(con: sqlite3.Connection, mes: str) -> int:
 
 
 def juros_recebido_planejado(con: sqlite3.Connection, mes: str) -> int:
-    """Juros das parcelas que vencem no mês (o que deveria entrar de juros se todos pagarem em dia)."""
-    return sum(p.juros for p in parcelas(con, mes=mes) if p.situacao not in ("renegociada",))
+    """Juros planejados: os que já entraram no mês + os das parcelas do mês que ainda faltam receber."""
+    return juros_recebidos(con, mes) + sum(max(0, p.juros - p.pago_juros)
+                                           for p in parcelas(con, mes=mes, so_abertas=True))
+
+
+def falta_no_mes(con: sqlite3.Connection, mes: str) -> int:
+    """Saldo das parcelas em aberto que vencem no mês."""
+    return sum(p.saldo for p in parcelas(con, mes=mes, so_abertas=True))
 
 
 def previsto_no_mes(con: sqlite3.Connection, mes: str) -> int:
-    """Total das parcelas que vencem no mês (inteiras, pagas ou não)."""
-    return sum(p.valor for p in parcelas(con, mes=mes) if p.situacao not in ("renegociada",))
+    """O que já entrou no mês + o que ainda falta das parcelas do mês (assim previsto = recebido + falta)."""
+    return recebido_no_mes(con, mes) + falta_no_mes(con, mes)
 
 
 def carteira(con: sqlite3.Connection) -> int:
@@ -691,9 +697,64 @@ def carteira_no_fim_do_mes(con: sqlite3.Connection, mes: str) -> int:
                        "substr(data, 1, 7) <= ?", (mes,)).fetchone()[0]
 
 
+def emprestimos_do_mes(con: sqlite3.Connection, mes: str) -> list[Emprestimo]:
+    """Empréstimos feitos no mês. Ficam de fora as renegociações (não saiu dinheiro novo) e os acordos antigos
+    importados sem juros, que entraram com a data da importação e não com a data em que o dinheiro saiu."""
+    antigos = {r[0] for r in con.execute("SELECT emprestimo_id FROM emprestimo_eventos WHERE tipo = 'criado' AND "
+                                         "descricao LIKE 'Importado:%' AND contratado = 0")}
+    return [e for e in listar(con) if e.data[:7] == mes and not e.origem_id and e.id not in antigos]
+
+
 def emprestado_no_mes(con: sqlite3.Connection, mes: str) -> int:
-    return con.execute("SELECT COALESCE(sum(valor), 0) FROM emprestimos WHERE origem_id IS NULL AND "
-                       "substr(data, 1, 7) = ?", (mes,)).fetchone()[0]
+    return sum(e.valor for e in emprestimos_do_mes(con, mes))
+
+
+@dataclass
+class ItemMes:
+    """Uma linha da lista que abre ao clicar numa caixinha do mês."""
+    emprestimo_id: int
+    pessoa: str
+    codigo: str
+    data: str
+    descricao: str
+    valor: int
+    juros: int = 0
+
+
+@dataclass
+class ResumoMes:
+    emprestados: list[ItemMes]
+    recebidos: list[ItemMes]
+    prorrogados: list[ItemMes]      # valor = o que faltava da parcela; juros = os da prorrogação
+    descontos: list[ItemMes]        # perdões, descontos de antecipação e parcelas encerradas sem saldo
+
+
+def resumo_mes(con: sqlite3.Connection, mes: str) -> ResumoMes:
+    """O que aconteceu no mês, pela data de cada ação."""
+    emps = {e.id: e for e in listar(con)}
+    juros_novos = {r[0]: r[1] for r in con.execute(
+        "SELECT emprestimo_id, contratado FROM emprestimo_eventos WHERE tipo = 'criado'")}
+    r = ResumoMes([ItemMes(e.id, e.pessoa, e.codigo, e.data, f"juros contratados {brl(juros_novos.get(e.id, 0))}",
+                           e.valor, juros_novos.get(e.id, 0)) for e in emprestimos_do_mes(con, mes)], [], [], [])
+    for ev in con.execute("SELECT * FROM emprestimo_eventos WHERE desfeito = 0 AND substr(data, 1, 7) = ? "
+                          "AND tipo IN ('recebimento', 'antecipacao', 'perdao', 'prorrogacao') ORDER BY data, id", (mes,)):
+        e = emps[ev["emprestimo_id"]]
+
+        def item(valor: int, juros: int = 0) -> ItemMes:
+            return ItemMes(e.id, e.pessoa, e.codigo, ev["data"], ev["descricao"], valor, juros)
+        entrou = ev["recebido_juros"] + ev["recebido_capital"]
+        if ev["tipo"] == "prorrogacao":
+            antes = next(p for p in json.loads(ev["antes"])["parcelas"] if p["id"] == ev["parcela_id"])
+            r.prorrogados.append(item(antes["capital"] + antes["juros"] - antes["pago_capital"] - antes["pago_juros"],
+                                      ev["contratado"]))
+            continue
+        if entrou:
+            r.recebidos.append(item(entrou, ev["recebido_juros"]))
+        # o que saiu da carteira sem virar dinheiro
+        desconto = ev["atraso"] - ev["carteira"] - (entrou - ev["extra"])
+        if desconto > 0:
+            r.descontos.append(item(desconto))
+    return r
 
 
 def em_atraso(con: sqlite3.Connection, hoje: str | None = None) -> list[Parcela]:

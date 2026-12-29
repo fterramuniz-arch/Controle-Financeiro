@@ -220,7 +220,7 @@ class TelaPainel:
         ano_c, ano_r = em.juros_contratados(con, f"{m[:4]}-01", m), em.juros_recebidos(con, f"{m[:4]}-01", m)
         ativos = em.listar(con, so_ativos=True)
         atrasos = em.em_atraso(con)
-        novos = [e for e in em.listar(con) if e.data[:7] == m and not e.origem_id]
+        novos = em.emprestimos_do_mes(con, m)
         pct = min(1, recebido / previsto) if previsto else 0
 
         def tile(icone, cor, titulo, valor, sub, cor_valor=None, barra=None):
@@ -246,7 +246,7 @@ class TelaPainel:
                 tile("ACCOUNT_BALANCE_WALLET_ROUNDED", ROXO, "Carteira a receber", brl(em.carteira(con)),
                      f"{len(ativos)} contrato(s) · {len(atrasos)} em atraso"),
                 tile("EVENT_ROUNDED", t.AZUL, "Previsto no mês", brl(previsto),
-                     f"faltam {brl(max(0, previsto - recebido))}" if previsto else "nada vence no mês"),
+                     f"faltam {brl(previsto - recebido)}" if previsto else "nada vence no mês"),
                 tile("CHECK_CIRCLE_ROUNDED", t.VERDE, "Recebido no mês", brl(recebido),
                      f"{round(pct * 100)}% do previsto" if previsto else "", p.positivo, pct),
                 tile("HANDSHAKE_ROUNDED", t.AMARELO, "Emprestado no mês", brl(em.emprestado_no_mes(con, m)),
