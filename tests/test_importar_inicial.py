@@ -136,3 +136,17 @@ def test_divida_desconta_credito_de_pagamento_a_mais(con, tmp_path):
     (tmp_path / "importar_w.json").write_text(json.dumps(dados), encoding="utf-8")
     imp.verificar(con, tmp_path)
     assert ct.divida_felipe(con, "2026-12") == 10000 - 5000
+
+
+def test_saldos_sem_movimentacao(con, tmp_path):
+    from lastro import contas as cs
+    dados = {"contas": [{"nome": "Banco Z", "saldo_inicial": 5000, "data_saldo_inicial": "2026-12-16"}],
+             "saldos": [{"conta": "banco z", "saldo": 65379}]}
+    (tmp_path / "importar_s.json").write_text(json.dumps(dados), encoding="utf-8")
+    assert "1 saldo(s) de conta alterado(s)" in imp.verificar(con, tmp_path)
+    assert cs.saldo(con, cs.listar(con)[0].id) == 65379
+    assert con.execute("SELECT count(*) FROM lancamentos").fetchone()[0] == 0
+    ruim = {"saldos": [{"conta": "Banco Z", "saldo": 1}, {"conta": "Não existe", "saldo": 2}]}
+    (tmp_path / "importar_t.json").write_text(json.dumps(ruim), encoding="utf-8")
+    assert "Não consegui" in imp.verificar(con, tmp_path)
+    assert cs.saldo(con, cs.listar(con)[0].id) == 65379
