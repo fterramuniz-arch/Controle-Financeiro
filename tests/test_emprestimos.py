@@ -178,3 +178,35 @@ def test_forma_do_emprestimo(con, conta, bia):
     assert e.forma_texto == "Nota promissória" and e.cheque_titular == ""
     with pytest.raises(ValueError):
         em.editar(con, eid, 500, "", conta, "boleto")
+
+
+def test_resumo_do_mes(con, conta, bia):
+    mes = "2027-01"
+    a = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)       # 1.050
+    b = em.criar(con, bia, 200000, "2026-12-10", ["2027-01-10"], 500, conta)       # 2.100
+    c = em.criar(con, bia, 100000, "2026-12-15", ["2027-01-15"], 500, conta)       # 1.050
+    em.criar(con, bia, 50000, "2027-01-05", ["2027-02-05"], 500, conta)
+    em.criar(con, bia, 100000, "2026-12-20", ["2027-01-20"], 500, conta)           # fica em aberto
+    em.receber(con, em.parcelas(con, a)[0].id, 102000, "2027-01-10", conta, encerrar=True)
+    em.prorrogar(con, em.parcelas(con, b)[0].id, "2027-02-10", "agora", "2027-01-10", conta)
+    em.perdoar(con, c, "2027-01-15")
+    r = em.resumo_mes(con, mes)
+    assert [x.valor for x in r.emprestados] == [50000] and r.emprestados[0].juros == 2500
+    assert [(x.valor, x.juros) for x in r.recebidos] == [(102000, 2000)]
+    assert [(x.valor, x.juros) for x in r.prorrogados] == [(210000, 10500)]
+    assert [x.valor for x in r.descontos] == [3000, 105000]
+    # previsto = recebido + falta, para o total e para os juros
+    assert em.recebido_no_mes(con, mes) == 102000 + 10500 and em.falta_no_mes(con, mes) == 105000
+    assert em.previsto_no_mes(con, mes) == 217500
+    assert em.juros_recebidos(con, mes) == 12500 and em.juros_recebido_planejado(con, mes) == 17500
+    # ação desfeita sai do resumo
+    em.desfazer_ultimo(con, b)
+    assert em.resumo_mes(con, mes).prorrogados == []
+
+
+def test_emprestado_ignora_saldo_antigo_importado(con):
+    from lastro.importar_inicial import importar_emprestimos
+    importar_emprestimos(con, {"emprestimos": [
+        {"pessoa": "Ana", "data": "2026-12-16", "parcelas": [{"vencimento": "2027-01-10", "capital": 900000, "juros": 0}]},
+        {"pessoa": "Leo", "data": "2026-12-08", "parcelas": [{"vencimento": "2027-01-08", "capital": 100000, "juros": 5000}]}]})
+    assert em.emprestado_no_mes(con, "2026-12") == 100000

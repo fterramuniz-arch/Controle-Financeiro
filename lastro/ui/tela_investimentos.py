@@ -42,22 +42,51 @@ class TelaInvestimentos:
         m = cls.mes
         previsto = em.previsto_no_mes(con, m)
         recebido = em.recebido_no_mes(con, m)
-        contratado, rec_juros = em.juros_contratados(con, m), em.juros_recebidos(con, m)
-        ano_c, ano_r = em.juros_contratados(con, f"{m[:4]}-01", m), em.juros_recebidos(con, f"{m[:4]}-01", m)
+        rec_juros, plan_juros = em.juros_recebidos(con, m), em.juros_recebido_planejado(con, m)
+        res = em.resumo_mes(con, m)
         cart = em.carteira(con)
         atrasadas = em.em_atraso(con)
         conc = em.concentracao(con)
         maior = f"{conc[0][0]} tem {conc[0][2] * 100:.0f}% da carteira" if conc else "carteira vazia"
 
-        cards = ft.Row([
-            self.mini("EVENT_ROUNDED", t.AZUL, "Previsto no mês", brl(previsto),
-                      f"{len(em.parcelas(con, mes=m))} parcela(s) vencendo", destaque=True),
-            self.mini("CALL_RECEIVED_ROUNDED", t.VERDE, "Recebido no mês", brl(recebido),
-                      f"falta {brl(max(0, previsto - recebido))}" if previsto else "nada previsto"),
-            self.mini("ACCOUNT_BALANCE_WALLET_ROUNDED", ROXO, "Carteira a receber", brl(cart), maior),
-            self.mini("PERCENT_ROUNDED", t.AMARELO, "Juros do mês", f"{brl(contratado)} | {brl(rec_juros)}",
-                      f"contratado | recebido\nno ano: {brl(ano_c)} | {brl(ano_r)}"),
-        ], spacing=16)
+        hoje, emps = hoje_iso(), self._emps()
+        val_atraso = sum(x.saldo + em.atraso(x, emps[x.emprestimo_id].taxa_atraso, hoje) for x in atrasadas)
+        antigas = sum(1 for x in atrasadas if x.vencimento[:7] < mes_atual())
+        ano_r = em.juros_recebidos(con, f"{m[:4]}-01", m)
+        juros_pror = sum(x.juros for x in res.prorrogados)
+        a_receber = sum(1 for x in em.parcelas(con, mes=m, so_abertas=True))
+        nome_mes = mes_extenso(m).lower()
+
+        def lista(titulo, itens):
+            return (lambda e: self.abrir_lista(f"{titulo} em {nome_mes}", itens)) if itens else None
+        cards = ft.Column([
+            ft.Row([
+                self.mini("EVENT_ROUNDED", t.AZUL, "Previsto no mês", brl(previsto),
+                          f"falta receber {brl(previsto - recebido)}\nem {a_receber} parcela(s)", destaque=True),
+                self.mini("CALL_RECEIVED_ROUNDED", t.VERDE, "Recebido no mês", brl(recebido),
+                          f"{len(res.recebidos)} recebimento(s)"
+                          + (f"\n+ {brl(juros_pror)} de juros de prorrogação" if recebido > sum(
+                              x.valor for x in res.recebidos) else ""),
+                          ao_clicar=lista("Recebido", res.recebidos)),
+                self.card_juros(rec_juros, plan_juros, ano_r),
+                self.mini("ACCOUNT_BALANCE_WALLET_ROUNDED", ROXO, "Carteira a receber", brl(cart), maior),
+            ], spacing=16),
+            ft.Row([
+                self.mini("HANDSHAKE_ROUNDED", ROXO, "Emprestado no mês", brl(sum(x.valor for x in res.emprestados)),
+                          f"{len(res.emprestados)} empréstimo(s)\njuros contratados "
+                          f"{brl(sum(x.juros for x in res.emprestados))}",
+                          ao_clicar=lista("Emprestado", res.emprestados)),
+                self.mini("EVENT_REPEAT_ROUNDED", t.AMARELO, "Prorrogado no mês",
+                          brl(sum(x.valor for x in res.prorrogados)),
+                          f"{len(res.prorrogados)} parcela(s)\njuros cobrados {brl(juros_pror)}",
+                          ao_clicar=lista("Prorrogado", res.prorrogados)),
+                self.mini("WARNING_AMBER_ROUNDED", t.VERMELHO, "Em atraso hoje", brl(val_atraso),
+                          f"{len(atrasadas)} parcela(s)\n{antigas} de meses anteriores",
+                          ao_clicar=(lambda e: self.ir_aba("atraso")) if atrasadas else None),
+                self.mini("VOLUNTEER_ACTIVISM_ROUNDED", "#64748b", "Perdoado ou descontado",
+                          brl(sum(x.valor for x in res.descontos)), f"{len(res.descontos)} vez(es) no mês",
+                          ao_clicar=lista("Perdoado ou descontado", res.descontos)),
+            ], spacing=16)], spacing=16)
 
         def aba(chave, rotulo, nome_icone, contador=0):
             ativo = cls.aba == chave
@@ -79,7 +108,7 @@ class TelaInvestimentos:
                  "carteira": self.aba_carteira, "graficos": self.aba_graficos}[cls.aba]()
         return ft.Column([topo, cards, ft.Row([abas]), corpo], spacing=18)
 
-    def mini(self, nome_icone, cor, titulo, valor, sub, destaque=False):
+    def mini(self, nome_icone, cor, titulo, valor, sub, destaque=False, ao_clicar=None):
         p = self.app.p
         cor_txt = "#ffffff" if destaque else p.texto
         conteudo = ft.Column([
@@ -91,7 +120,43 @@ class TelaInvestimentos:
             return ft.Container(conteudo, padding=20, border_radius=28, height=140, expand=True,
                                 gradient=ft.LinearGradient(begin=ft.Alignment.TOP_LEFT, end=ft.Alignment.BOTTOM_RIGHT,
                                                            colors=[t.AZUL_MARINHO, t.AZUL_MARINHO_2]))
-        return ft.Container(t.card(p, conteudo, padding=20, height=140), expand=True)
+        return ft.Container(t.card(p, conteudo, padding=20, height=140), expand=True, on_click=ao_clicar,
+                            tooltip="Clique para ver a lista" if ao_clicar else None)
+
+    def card_juros(self, recebidos: int, planejados: int, no_ano: int) -> ft.Control:
+        """Juros recebidos de quanto era planejado, com a barra do andamento."""
+        p = self.app.p
+        parte = min(1.0, max(0.0, recebidos / planejados)) if planejados else 0.0
+        return ft.Container(t.card(p, ft.Column([
+            ft.Row([t.selo_icone("PERCENT_ROUNDED", t.AMARELO, 30, 10),
+                    ft.Text("Juros do mês", size=13.5, weight=ft.FontWeight.W_700, color=p.texto)], spacing=10),
+            ft.Row([ft.Column([ft.Text(brl(recebidos), size=18, weight=ft.FontWeight.W_800, color=p.positivo),
+                               ft.Text("recebidos", size=12, color=p.texto_2)], spacing=0),
+                    ft.Column([ft.Text(brl(planejados), size=18, weight=ft.FontWeight.W_800, color=p.texto),
+                               ft.Text("planejados", size=12, color=p.texto_2)], spacing=0,
+                              horizontal_alignment=ft.CrossAxisAlignment.END)],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.ProgressBar(value=parte, bgcolor=p.suave, color=t.VERDE, border_radius=999, bar_height=6)],
+            spacing=8), padding=20, height=140), expand=True, tooltip=f"Recebidos no ano: {brl(no_ano)}")
+
+    def abrir_lista(self, titulo: str, itens: list[em.ItemMes]) -> None:
+        """Mostra o que está por trás do número de uma caixinha."""
+        app, p = self.app, self.app.p
+
+        def abrir(emprestimo_id):
+            app.page.pop_dialog()
+            fe.abrir_detalhe(app, emprestimo_id)
+        linhas = [ft.Container(ft.Row([
+            ft.Column([ft.Text(f"{x.pessoa} · {x.codigo}", size=13.5, weight=ft.FontWeight.W_700, color=p.texto),
+                       ft.Text(f"{br(x.data)} · {x.descricao}", size=12, color=p.texto_2)], spacing=1, expand=True),
+            ft.Text(brl(x.valor), size=14, weight=ft.FontWeight.W_800, color=p.texto)], spacing=12),
+            bgcolor=p.suave, border_radius=16, padding=ft.Padding.symmetric(horizontal=14, vertical=8), ink=True,
+            on_click=lambda e, i=x.emprestimo_id: abrir(i)) for x in itens]
+        app.page.show_dialog(t.dialogo(p, titulo, ft.Column(
+            [ft.Text(f"{len(itens)} item(ns) · {brl(sum(x.valor for x in itens))}. Clique numa linha para abrir o "
+                     "empréstimo.", size=13, color=p.texto_2)] + linhas, spacing=8, scroll=ft.ScrollMode.AUTO,
+            tight=True, height=min(460, 40 + 72 * len(itens))),
+            [ft.TextButton("Fechar", on_click=lambda e: app.page.pop_dialog())], largura=640))
 
     def trocar_mes(self, m: str) -> None:
         TelaInvestimentos.mes = m
