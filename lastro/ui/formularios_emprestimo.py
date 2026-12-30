@@ -538,9 +538,100 @@ def abrir_editar(app, emprestimo_id: int) -> None:
         app.recarregar()
 
     _mostrar(app, f"Editar · {e.codigo}", _coluna(
-        ft.Text("Valor, taxa e datas não mudam aqui: use Prorrogar ou Renegociar para manter o histórico certo.",
+        ft.Text("Para mudar o valor, use o lápis ao lado dele na lista. Para mudar a data, use Prorrogar.",
                 size=12.5, color=p.texto_2), ft.Row([atraso, conta], spacing=12), forma_ctl, obs, erro),
         "Salvar", salvar)
+
+
+def abrir_corrigir_valor(app, emprestimo_id: int, parcela_id: int | None = None) -> None:
+    """Corrige o valor da parcela (só ela ou todas em aberto) e o valor emprestado, numa janela só."""
+    con, p = app.con, app.p
+    e = em.obter(con, emprestimo_id)
+    abertas = em.parcelas(con, emprestimo_id, so_abertas=True)
+    if not abertas:
+        t.aviso(app.page, "Esse empréstimo não tem parcela em aberto para corrigir.", erro=True)
+        return
+    pa = next((x for x in abertas if x.id == parcela_id), abertas[0])
+    varias = len(abertas) > 1
+    parcela = t.campo(p, "Valor da parcela (R$)", para_texto_campo(pa.valor), expand=True, prefix=ft.Text("R$ "),
+                      autofocus=True)
+    emprestado = t.campo(p, "Valor que você emprestou (R$)", para_texto_campo(e.valor), expand=True,
+                         prefix=ft.Text("R$ "), disabled=bool(e.origem_id))
+    resumo = ft.Text("", size=13, weight=ft.FontWeight.W_600, color=p.texto)
+    dica = ft.Text("", size=12.5, color=p.texto_2)
+    erro = _erro()
+    mexeu = {"parcela": False}
+    recalculou = {"v": False}
+
+    def valores(v: int) -> dict[int, int]:
+        return {x.id: v for x in (abertas if modo["v"] == "todas" else [pa])}
+
+    def atualizar(ev=None):
+        v, emp = _centavos_ou_none(parcela.value), _centavos_ou_none(emprestado.value)
+        if v and emp:
+            novos = valores(v)
+            receber = sum(novos.get(x.id, x.valor) - x.pago for x in abertas)
+            juros = sum(novos.get(x.id, x.valor) - x.valor for x in abertas) - (emp - e.valor) \
+                + sum(x.juros for x in em.parcelas(con, emprestimo_id))
+            resumo.value = f"Falta receber: {brl(receber)} · juros do empréstimo: {brl(juros)}"
+        else:
+            resumo.value = "Digite os dois valores."
+        dicas = []
+        if recalculou["v"]:
+            dicas.append(f"Recalculei a parcela pela taxa de {em.taxa_texto(e.taxa)}. Se combinou outro valor, é só "
+                         "digitar por cima.")
+        if emp and emp != e.valor and tem_saida:
+            dicas.append("A saída na conta também será corrigida.")
+        dica.value = " ".join(dicas)
+        dica.visible = bool(dicas)
+        if _montado(resumo):
+            resumo.update()
+            dica.update()
+
+    def mudou_parcela(ev):
+        mexeu["parcela"] = True
+        recalculou["v"] = False
+        atualizar()
+
+    def mudou_emprestado(ev):
+        emp = _centavos_ou_none(emprestado.value)
+        nova = em.parcela_pela_regra(con, emprestimo_id, emp) if emp and not mexeu["parcela"] else None
+        if nova:
+            parcela.value = para_texto_campo(nova)
+            parcela.update()
+            recalculou["v"] = emp != e.valor
+            if varias and modo["v"] != "todas":
+                escolher("todas")     # já chama atualizar()
+                return
+        atualizar()
+
+    pilulas, modo, escolher = _pilulas(
+        p, [("parcela", f"Só a parcela {pa.numero}/{pa.total_parcelas}"), ("todas", f"Todas em aberto ({len(abertas)})")],
+        "parcela" if parcela_id else "todas", atualizar)
+    tem_saida = con.execute(
+        "SELECT 1 FROM lancamentos WHERE origem = 'emprestimo' AND origem_id = (SELECT id FROM emprestimo_eventos "
+        "WHERE emprestimo_id = ? AND tipo = 'criado')", (emprestimo_id,)).fetchone() is not None
+    parcela.on_change = mudou_parcela
+    emprestado.on_change = mudou_emprestado
+    atualizar()
+
+    def salvar(ev):
+        try:
+            em.corrigir_valor(con, emprestimo_id, valores(para_centavos(parcela.value or "")),
+                              para_centavos(emprestado.value or ""))
+        except ValueError as ex:
+            _falhou(erro, ex)
+            return
+        app.page.pop_dialog()
+        t.aviso(app.page, "Valor corrigido. Dá para desfazer pela linha do tempo.")
+        app.recarregar()
+
+    _mostrar(app, f"Corrigir valor · {e.pessoa}", _coluna(
+        ft.Text(f"{e.codigo} · vence {br(pa.vencimento)}" + (f" · já recebeu {brl(pa.pago)} dessa parcela"
+                                                             if pa.pago else ""), size=13, color=p.texto_2),
+        ft.Row([pilulas], visible=varias), ft.Row([parcela, emprestado], spacing=12), resumo, dica,
+        ft.Text("Use para acertar um valor digitado errado. O atraso é somado à parte, sozinho.", size=12,
+                color=p.texto_2), erro), "Salvar", salvar)
 
 
 def abrir_trocar_pessoa(app, pessoa_id: int, emprestimo_id: int | None = None) -> None:
@@ -601,7 +692,7 @@ def abrir_trocar_pessoa(app, pessoa_id: int, emprestimo_id: int | None = None) -
 ICONES_EVENTO = {"criado": ("HANDSHAKE_ROUNDED", "#a855f7"), "recebimento": ("CALL_RECEIVED_ROUNDED", t.VERDE),
                  "antecipacao": ("FAST_FORWARD_ROUNDED", t.VERDE), "prorrogacao": ("EVENT_REPEAT_ROUNDED", t.AMARELO),
                  "renegociacao": ("SYNC_ROUNDED", t.AZUL), "perdao": ("VOLUNTEER_ACTIVISM_ROUNDED", t.VERMELHO),
-                 "pessoa": ("LINK_ROUNDED", t.AZUL)}
+                 "pessoa": ("LINK_ROUNDED", t.AZUL), "correcao": ("EDIT_ROUNDED", t.AZUL)}
 
 
 def abrir_detalhe(app, emprestimo_id: int) -> None:
@@ -629,7 +720,7 @@ def abrir_detalhe(app, emprestimo_id: int) -> None:
             t.selo_icone(nome_icone, "#64748b" if ev["desfeito"] else cor, 28, 9),
             ft.Column([ft.Text(ev["descricao"], size=12.5, color=p.texto_3 if ev["desfeito"] else p.texto,
                                weight=ft.FontWeight.W_600),
-                       ft.Text(br(ev["data"]) + (" · desfeito" if ev["desfeito"] else ""), size=11,
+                       ft.Text(br(ev["criado_em"][:10] if ev["tipo"] == "correcao" else ev["data"]) + (" · desfeito" if ev["desfeito"] else ""), size=11,
                                color=p.texto_2)], spacing=0, expand=True)], spacing=10))
     ultimo = em.ultimo_evento(con, emprestimo_id)
 
@@ -646,6 +737,11 @@ def abrir_detalhe(app, emprestimo_id: int) -> None:
     acoes = [ft.TextButton("Fechar", on_click=lambda ev: app.page.pop_dialog()),
              t.botao_secundario(p, "Copiar cronograma", lambda ev: copiar(app, em.texto_acordo(con, emprestimo_id, marcar_novo=False)),
                                 "CONTENT_COPY_ROUNDED")]
+    if e.situacao == "ativo":
+        def corrigir(ev):
+            app.page.pop_dialog()
+            abrir_corrigir_valor(app, emprestimo_id)
+        acoes.insert(1, t.botao_secundario(p, "Corrigir valor", corrigir, "EDIT_ROUNDED"))
     if ultimo:
         acoes.insert(1, t.botao_secundario(p, "Desfazer última ação", desfazer, "UNDO_ROUNDED"))
     situacao = {"ativo": "Em aberto", "quitado": "Quitado", "renegociado": "Renegociado",
