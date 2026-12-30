@@ -212,6 +212,25 @@ def test_emprestado_ignora_saldo_antigo_importado(con):
     assert em.emprestado_no_mes(con, "2026-12") == 100000
 
 
+def test_perdoar_so_uma_parcela(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500, conta)
+    p1, p2, _ = em.parcelas(con, eid)
+    # sobraram R$ 2,00 da 1ª parcela: perdoar só ela não mexe nas outras
+    em.receber(con, p1.id, 37000, "2027-01-10", conta)
+    em.perdoar(con, eid, "2027-01-10", parcela_id=p1.id)
+    assert [p.situacao for p in em.parcelas(con, eid)] == ["perdoada", "aberta", "aberta"]
+    assert em.obter(con, eid).situacao == "ativo" and em.carteira(con) == 74400
+    assert em.carteira_no_fim_do_mes(con, "2027-01") == 74400
+    assert [x.valor for x in em.resumo_mes(con, "2027-01").descontos] == [200]
+    with pytest.raises(ValueError):
+        em.perdoar(con, eid, "2027-01-10", parcela_id=p1.id)
+    em.desfazer_ultimo(con, eid)
+    assert em.obter_parcela(con, p1.id).saldo == 200
+    # sem parcela = o empréstimo inteiro
+    em.perdoar(con, eid, "2027-01-11")
+    assert em.carteira(con) == 0 and em.obter(con, eid).situacao == "perdoado"
+
+
 def test_ligar_cheque_a_outra_pessoa(con, conta):
     firma, adamo = ps.criar_rapido(con, "Ardomaq"), ps.criar_rapido(con, "Adamo")
     a = em.criar(con, firma, 100000, "2026-12-10", ["2027-01-10"], 500, conta)

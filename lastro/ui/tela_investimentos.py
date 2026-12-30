@@ -191,8 +191,8 @@ class TelaInvestimentos:
                                        on_click=lambda e: fe.abrir_prorrogar(app, pa.id)),
                       ft.PopupMenuItem(content=ft.Text("Renegociar"), icon=ft.Icons.SYNC_ROUNDED,
                                        on_click=lambda e: fe.abrir_renegociar(app, emp.id)),
-                      ft.PopupMenuItem(content=ft.Text("Perdoar o saldo"), icon=ft.Icons.VOLUNTEER_ACTIVISM_ROUNDED,
-                                       on_click=lambda e: fe.abrir_perdoar(app, emp.id))]
+                      ft.PopupMenuItem(content=ft.Text("Perdoar"), icon=ft.Icons.VOLUNTEER_ACTIVISM_ROUNDED,
+                                       on_click=lambda e: fe.abrir_perdoar(app, emp.id, pa.id))]
         acoes += [ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
                                    on_click=lambda e: fe.abrir_editar(app, emp.id)),
                   ft.PopupMenuItem(content=ft.Text("Ligar a outra pessoa"), icon=ft.Icons.LINK_ROUNDED,

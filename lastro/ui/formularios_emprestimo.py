@@ -500,21 +500,52 @@ def abrir_renegociar(app, emprestimo_id: int) -> None:
 
 # ---------------------------------------------------------------- perdoar, editar, linha do tempo
 
-def abrir_perdoar(app, emprestimo_id: int) -> None:
+def abrir_perdoar(app, emprestimo_id: int, parcela_id: int) -> None:
+    """Pergunta se é só a parcela clicada ou o empréstimo inteiro, e mostra o que vai ser perdoado."""
     con, p = app.con, app.p
     e = em.obter(con, emprestimo_id)
-    saldo = em.saldo_emprestimo(con, emprestimo_id)
+    pa = em.obter_parcela(con, parcela_id)
+    abertas = em.parcelas(con, emprestimo_id, so_abertas=True)
     obs = t.campo(p, "Motivo (opcional)", "")
+    modo = {"v": "parcela"}
+    explica = ft.Text(size=14, weight=ft.FontWeight.W_700)
+    erro = _erro()
+
+    def escrever():
+        if modo["v"] == "parcela":
+            outras = len(abertas) - 1
+            explica.value = (f"Perdoa {brl(pa.saldo)} da parcela {pa.numero}/{pa.total_parcelas}, que vence "
+                             f"{br(pa.vencimento)}." + (f" As outras {outras} parcela(s) em aberto continuam a receber."
+                                                        if outras else ""))
+            explica.color = p.texto
+        else:
+            explica.value = (f"Atenção: perdoa {brl(sum(x.saldo for x in abertas))}, as {len(abertas)} parcelas em "
+                             f"aberto, até {br(abertas[-1].vencimento)}. Você não recebe mais nada desse empréstimo.")
+            explica.color = t.VERMELHO
+
+    def trocar(v):
+        modo["v"] = v
+        escrever()
+        explica.update()
+    pilulas, _, _ = _pilulas(p, [("parcela", "Só esta parcela"),
+                                 ("tudo", f"O empréstimo inteiro ({len(abertas)} parcelas)")], "parcela", trocar)
+    escrever()
 
     def confirmar(ev):
-        em.perdoar(con, emprestimo_id, hoje_iso(), obs.value or "")
+        try:
+            em.perdoar(con, emprestimo_id, hoje_iso(), obs.value or "",
+                       parcela_id if modo["v"] == "parcela" else None)
+        except ValueError as ex:
+            _falhou(erro, ex)
+            return
         app.page.pop_dialog()
-        t.aviso(app.page, "Saldo perdoado. Dá para desfazer pela linha do tempo.")
+        t.aviso(app.page, "Perdão registrado. Dá para desfazer pela linha do tempo.")
         app.recarregar()
 
-    _mostrar(app, f"Perdoar o saldo de {e.pessoa}?", _coluna(
-        ft.Text(f"{e.codigo}: falta receber {brl(saldo)}. Os juros que não vieram saem do Contratado e o saldo "
-                "sai do patrimônio. Não mexe nas contas.", size=13, color=p.texto_2), obs),
+    _mostrar(app, f"Perdoar · {e.pessoa} · {e.codigo}", _coluna(
+        ft.Row([pilulas], visible=len(abertas) > 1), explica,
+        ft.Text("Os juros que não vieram saem do Contratado e o valor sai do patrimônio. Não mexe nas contas.",
+                size=13, color=p.texto_2), obs, erro),
         "Perdoar", confirmar, "VOLUNTEER_ACTIVISM_ROUNDED", cor=t.VERMELHO)
 
 
