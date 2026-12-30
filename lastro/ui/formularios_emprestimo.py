@@ -1,5 +1,7 @@
 """Janelas do módulo Investimentos: novo empréstimo, receber, antecipar, prorrogar, renegociar, perdoar."""
 
+import re
+
 import flet as ft
 
 from lastro import emprestimos as em
@@ -8,7 +10,8 @@ from lastro.datas import br, hoje_iso, para_iso, somar_meses
 from lastro.dinheiro import brl, para_centavos, para_texto_campo
 from lastro.ui import tema as t
 from lastro.ui.formularios import _dropdown, _pilulas, opcoes_contas
-from lastro.ui.formularios_cartao import SEM_PESSOA, _coluna, _erro, _falhou, _ler_pessoa, _mostrar, opcoes_pessoas
+from lastro.ui.formularios_cartao import (SEM_PESSOA, _coluna, _erro, _falhou, _ler_pessoa, _mostrar,
+                                          _pessoa_escolhida, opcoes_pessoas)
 
 
 def _montado(c: ft.Control) -> bool:
@@ -47,7 +50,7 @@ def _campos_forma(p, forma: str = "", titular: str = "", banco: str = ""):
     """Escolha Cheque / Nota promissória / Outro; no cheque aparecem "de quem é" e o banco.
     Devolve (controle para pôr na janela, função que lê (forma, titular, banco))."""
     estado = {"v": forma}
-    dono = t.campo(p, "De quem é o cheque", titular, "nome do dono do cheque", expand=True)
+    dono = t.campo(p, "Nome que está no cheque", titular, "pode ser outra pessoa ou empresa", expand=True)
     bco = t.campo(p, "Banco do cheque (opcional)", banco, "ex.: Itaú", expand=True)
     linha_cheque = ft.Row([dono, bco], spacing=12, visible=forma == "cheque")
 
@@ -66,7 +69,7 @@ def _campos_forma(p, forma: str = "", titular: str = "", banco: str = ""):
 
 def abrir_emprestimo(app, pessoa_id: int | None = None) -> None:
     con, p = app.con, app.p
-    pessoa = _dropdown(p, "Pessoa (escolha ou digite um nome novo)", pessoa_id, opcoes_pessoas(con),
+    pessoa = _dropdown(p, "Quem está devendo (escolha ou digite um nome novo)", pessoa_id, opcoes_pessoas(con),
                        editable=True, expand=True)
     info_pessoa = ft.Text("", size=12.5, color=p.texto_2)
     aviso_nova = ft.Text("", size=13, weight=ft.FontWeight.W_700, color=p.texto)
@@ -540,9 +543,65 @@ def abrir_editar(app, emprestimo_id: int) -> None:
         "Salvar", salvar)
 
 
+def abrir_trocar_pessoa(app, pessoa_id: int, emprestimo_id: int | None = None) -> None:
+    """Liga empréstimos à pessoa que deve de verdade (o cheque pode estar no nome de outra).
+    Com emprestimo_id, só ele vem marcado; sem, vêm todos os da pessoa."""
+    con, p = app.con, app.p
+    atual = ps.nomes(con)[pessoa_id]
+    emps = em.listar(con, pessoa_id)
+    pessoa = _dropdown(p, "Quem está devendo (escolha ou digite um nome novo)", None,
+                       [x for x in opcoes_pessoas(con) if x[0] != pessoa_id], editable=True, expand=True)
+    # "Antonio (Adamo)" -> "Antonio": a anotação entre parênteses não faz parte do nome no cheque
+    titular = t.campo(p, "Nome que está no cheque", re.sub(r"\s*\([^)]*\)\s*$", "", atual),
+                      "deixe vazio se não for cheque", expand=True)
+    bloco_titular = ft.Column([ft.Row([titular]), ft.Text(
+        "Vale para os empréstimos sem forma informada. Se não for cheque, apague o nome.", size=12,
+        color=p.texto_2)], spacing=4)
+    caixas: dict[int, ft.Checkbox] = {}
+    erro = _erro()
+
+    def mudou(ev=None):
+        bloco_titular.visible = any(caixas[e.id].value and not e.forma for e in emps)
+        if _montado(bloco_titular):
+            bloco_titular.update()
+
+    linhas = []
+    for e in emps:
+        caixas[e.id] = ft.Checkbox(value=emprestimo_id in (None, e.id), active_color=t.AZUL, on_change=mudou)
+        saldo = em.saldo_emprestimo(con, e.id)
+        linhas.append(ft.Row([caixas[e.id], ft.Column([
+            ft.Text(f"{e.codigo} · {f'falta {brl(saldo)}' if saldo else 'encerrado'}", size=13,
+                    weight=ft.FontWeight.W_700, color=p.texto),
+            ft.Text(f"{brl(e.valor)} em {br(e.data)} · {e.forma_texto or 'forma não informada'}", size=12,
+                    color=p.texto_2)], spacing=0, expand=True)], spacing=6))
+    mudou()
+
+    def salvar(ev):
+        try:
+            ids = [i for i, c in caixas.items() if c.value]
+            if not ids:
+                raise ValueError("Marque pelo menos um empréstimo.")
+            novo = _pessoa_escolhida(con, pessoa)
+            n = em.trocar_pessoa(con, ids, novo, titular.value or "")
+        except ValueError as ex:
+            _falhou(erro, ex)
+            return
+        app.page.pop_dialog()
+        t.aviso(app.page, f"{n} empréstimo(s) agora no nome de {ps.nomes(con)[novo]}.")
+        app.recarregar()
+
+    _mostrar(app, "Ligar a outra pessoa", _coluna(
+        ft.Text(f"Hoje no nome de {atual}. Escolha quem pegou o dinheiro com você. Valores e datas não mudam.",
+                size=13, color=p.texto_2),
+        pessoa, bloco_titular,
+        ft.Column(linhas, spacing=6, scroll=ft.ScrollMode.AUTO, height=min(240, 48 * len(linhas))), erro),
+        "Ligar", salvar, "LINK_ROUNDED")
+
+
 ICONES_EVENTO = {"criado": ("HANDSHAKE_ROUNDED", "#a855f7"), "recebimento": ("CALL_RECEIVED_ROUNDED", t.VERDE),
                  "antecipacao": ("FAST_FORWARD_ROUNDED", t.VERDE), "prorrogacao": ("EVENT_REPEAT_ROUNDED", t.AMARELO),
-                 "renegociacao": ("SYNC_ROUNDED", t.AZUL), "perdao": ("VOLUNTEER_ACTIVISM_ROUNDED", t.VERMELHO)}
+                 "renegociacao": ("SYNC_ROUNDED", t.AZUL), "perdao": ("VOLUNTEER_ACTIVISM_ROUNDED", t.VERMELHO),
+                 "pessoa": ("LINK_ROUNDED", t.AZUL)}
 
 
 def abrir_detalhe(app, emprestimo_id: int) -> None:

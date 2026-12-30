@@ -195,6 +195,8 @@ class TelaInvestimentos:
                                        on_click=lambda e: fe.abrir_perdoar(app, emp.id))]
         acoes += [ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
                                    on_click=lambda e: fe.abrir_editar(app, emp.id)),
+                  ft.PopupMenuItem(content=ft.Text("Ligar a outra pessoa"), icon=ft.Icons.LINK_ROUNDED,
+                                   on_click=lambda e: fe.abrir_trocar_pessoa(app, emp.pessoa_id, emp.id)),
                   ft.PopupMenuItem(content=ft.Text("Linha do tempo e desfazer"), icon=ft.Icons.HISTORY_ROUNDED,
                                    on_click=lambda e: fe.abrir_detalhe(app, emp.id))]
         if not em.ultimo_evento(app.con, emp.id) and not emp.origem_id:
@@ -275,7 +277,7 @@ class TelaInvestimentos:
 
     def aba_carteira(self) -> ft.Control:
         app, p, con = self.app, self.app.p, self.app.con
-        busca = t.campo(p, "Buscar pessoa", TelaInvestimentos.busca, "", width=260, dense=True,
+        busca = t.campo(p, "Buscar pessoa ou cheque", TelaInvestimentos.busca, "", width=300, dense=True,
                         prefix_icon=ft.Icons.SEARCH_ROUNDED)
 
         def buscar(e):
@@ -287,18 +289,18 @@ class TelaInvestimentos:
         total = em.carteira(con) or 1
         cards = []
         for pid, nome, valor, qtd in em.por_pessoa(con):
-            if termo and termo not in nome.lower():
+            emps = em.listar(con, pid, so_ativos=True)
+            if termo and not any(termo in x.lower() for x in [nome] + [e.cheque_titular for e in emps]):
                 continue
             pt = em.pontualidade(con, pid)
-            emps = em.listar(con, pid, so_ativos=True)
             linhas = []
             for e in emps:
                 ab = em.parcelas(con, e.id, so_abertas=True)
                 prox = ab[0] if ab else None
                 linhas.append(ft.Container(ft.Row([
                     ft.Text(e.codigo, size=12.5, weight=ft.FontWeight.W_700, color=p.texto, width=110),
-                    ft.Text(f"{len(ab)} parcela(s) · próxima {br(prox.vencimento)}" if prox else "sem parcelas",
-                            size=12, color=p.texto_2, expand=True),
+                    ft.Text((f"{len(ab)} parcela(s) · próxima {br(prox.vencimento)}" if prox else "sem parcelas")
+                            + (f" · {e.forma_texto}" if e.forma_texto else ""), size=12, color=p.texto_2, expand=True),
                     ft.Text(brl(sum(x.saldo for x in ab)), size=13, weight=ft.FontWeight.W_700, color=p.texto)]),
                     on_click=lambda ev, i=e.id: fe.abrir_detalhe(app, i), ink=True, border_radius=12,
                     padding=ft.Padding.symmetric(horizontal=8, vertical=4)))
@@ -313,6 +315,9 @@ class TelaInvestimentos:
                                    ft.Text(f"{valor / total * 100:.0f}% da carteira · {qtd} empréstimo(s)", size=11.5,
                                            color=p.texto_2)], spacing=0,
                                   horizontal_alignment=ft.CrossAxisAlignment.END),
+                        ft.IconButton(ft.Icons.LINK_ROUNDED, icon_color=p.texto_2,
+                                      tooltip="Ligar a outra pessoa (cheque no nome de um, quem deve é outro)",
+                                      on_click=lambda ev, i=pid: fe.abrir_trocar_pessoa(app, i)),
                         ft.IconButton(ft.Icons.ADD_ROUNDED, icon_color=t.AZUL, tooltip="Novo empréstimo para essa pessoa",
                                       on_click=lambda ev, i=pid: fe.abrir_emprestimo(app, i))]),
                 ft.ProgressBar(value=valor / total, bgcolor=p.suave, color=ROXO, border_radius=999, bar_height=6),
