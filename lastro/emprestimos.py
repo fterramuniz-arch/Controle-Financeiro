@@ -10,6 +10,7 @@ Regras (combinadas com o Felipe):
   Na hora do recebimento o atraso vira juros da parcela (entra em Contratado e Recebido nessa data).
 - Ordem do pagamento: juros (com o atraso) primeiro, depois o capital. Pagou a mais = juros extra.
 - Patrimônio: tudo o que falta receber (capital + juros contratados).
+- Corrigir valor (digitado errado) vale desde o dia do empréstimo; não é desconto nem renegociação.
 - Toda ação vira um evento na linha do tempo e pode ser desfeita (a última de cada empréstimo).
 """
 from __future__ import annotations
@@ -323,12 +324,14 @@ def desfazer_ultimo(con: sqlite3.Connection, emprestimo_id: int) -> str:
         raise ValueError("Não há nada para desfazer nesse empréstimo.")
     antes = json.loads(ev["antes"] or "{}")
     if antes.get("novo_emprestimo") and ultimo_evento(con, antes["novo_emprestimo"]):
-        raise ValueError("O empréstimo novo da renegociação já tem recebimentos. Desfaça esses primeiro.")
+        raise ValueError("O empréstimo novo da renegociação já tem recebimentos ou ações. Desfaça esses primeiro.")
     with con:
         con.execute("DELETE FROM lancamentos WHERE origem IN ('emprestimo', 'emprestimo_juros') AND origem_id = ?",
                     (ev["id"],))
         if antes.get("novo_emprestimo"):
             _apagar(con, antes["novo_emprestimo"])
+        if "valor" in antes:  # correção do valor emprestado
+            _gravar_valor(con, emprestimo_id, antes["valor"])
         if "parcelas" in antes:
             con.execute("DELETE FROM emprestimo_parcelas WHERE emprestimo_id = ?", (emprestimo_id,))
             for p in antes["parcelas"]:
@@ -348,9 +351,15 @@ def _apagar(con, emprestimo_id: int) -> None:
     con.execute("DELETE FROM emprestimos WHERE id = ?", (emprestimo_id,))
 
 
+def teve_acoes(con: sqlite3.Connection, emprestimo_id: int) -> bool:
+    """Já teve recebimento, prorrogação...? (corrigir o valor ou trocar a pessoa não conta)."""
+    return con.execute("SELECT 1 FROM emprestimo_eventos WHERE emprestimo_id = ? AND desfeito = 0 AND tipo NOT IN "
+                       "('criado', 'pessoa', 'correcao') LIMIT 1", (emprestimo_id,)).fetchone() is not None
+
+
 def excluir(con: sqlite3.Connection, emprestimo_id: int) -> None:
     """Apaga um empréstimo lançado errado (só se ainda não teve nenhuma ação depois de criado)."""
-    if ultimo_evento(con, emprestimo_id):
+    if teve_acoes(con, emprestimo_id):
         raise ValueError("Esse empréstimo já tem recebimentos ou ações. Desfaça primeiro, uma por uma.")
     if obter(con, emprestimo_id).origem_id:
         raise ValueError("Esse empréstimo nasceu de uma renegociação. Para voltar atrás, use Desfazer no "
@@ -653,6 +662,97 @@ def editar(con: sqlite3.Connection, emprestimo_id: int, taxa_atraso: int, obs: s
                     (taxa_atraso, obs.strip(), conta_id, forma, cheque_titular, cheque_banco, emprestimo_id))
 
 
+def parcela_pela_regra(con: sqlite3.Connection, emprestimo_id: int, valor: int) -> int | None:
+    """Quanto fica cada parcela pela taxa se o valor emprestado for `valor`. None quando as parcelas atuais não
+    seguem a regra (parcela combinada, importada) ou já houve recebimento, prorrogação etc.: aí não se recalcula."""
+    e = obter(con, emprestimo_id)
+    ps = parcelas(con, emprestimo_id)
+    if e.origem_id or teve_acoes(con, emprestimo_id) or any(not p.aberta for p in ps):
+        return None
+    vencs = [p.vencimento for p in ps]
+    try:
+        if [x.valor for x in calcular(e.valor, e.data, vencs, e.taxa)] != [p.valor for p in ps]:
+            return None
+        return calcular(valor, e.data, vencs, e.taxa)[0].valor
+    except ValueError:
+        return None
+
+
+def _gravar_valor(con, emprestimo_id: int, valor: int) -> None:
+    """Muda o valor emprestado e a saída que ele gerou na conta."""
+    con.execute("UPDATE emprestimos SET valor = ? WHERE id = ?", (valor, emprestimo_id))
+    con.execute("UPDATE lancamentos SET valor = ?, alterado_em = datetime('now', 'localtime') "
+                "WHERE origem = 'emprestimo' AND origem_id = "
+                "(SELECT id FROM emprestimo_eventos WHERE emprestimo_id = ? AND tipo = 'criado')",
+                (valor, emprestimo_id))
+
+
+def _repartir_capital(abertas: list[Parcela], novos: dict[int, int], capital: int) -> dict[int, int]:
+    """Divide o capital entre as parcelas em aberto, mexendo o mínimo e respeitando o que já foi pago."""
+    antigo = sum(p.capital for p in abertas)
+    pisos = {p.id: p.pago_capital for p in abertas}
+    tetos = {p.id: novos[p.id] - p.pago_juros for p in abertas}
+    partes = {p.id: min(max(p.capital * capital // antigo if antigo else 0, pisos[p.id]), tetos[p.id])
+              for p in abertas}
+    for p in reversed(abertas):
+        falta = capital - sum(partes.values())
+        partes[p.id] = min(max(partes[p.id] + falta, pisos[p.id]), tetos[p.id])
+    return partes
+
+
+def corrigir_valor(con: sqlite3.Connection, emprestimo_id: int, valores: dict[int, int],
+                   valor: int | None = None) -> int:
+    """Corrige valores digitados errado: `valores` = {parcela em aberto: valor certo}, `valor` = valor emprestado.
+    Vale desde o dia do empréstimo: a diferença entra no Contratado e na carteira daquela data. As datas, os
+    recebimentos e as parcelas já fechadas não mudam. Dá para desfazer."""
+    e = obter(con, emprestimo_id)
+    abertas = parcelas(con, emprestimo_id, so_abertas=True)
+    if e.situacao != "ativo" or not abertas:
+        raise ValueError("Esse empréstimo não tem parcela em aberto para corrigir.")
+    if set(valores) - {p.id for p in abertas}:
+        raise ValueError("Essa parcela já está fechada. Para corrigir, desfaça o recebimento primeiro.")
+    valor = e.valor if valor is None else valor
+    if valor <= 0:
+        raise ValueError("O valor emprestado precisa ser maior que zero.")
+    if valor != e.valor and e.origem_id:
+        raise ValueError("Esse empréstimo nasceu de uma renegociação: só dá para corrigir o valor das parcelas.")
+    novos = {p.id: valores.get(p.id, p.valor) for p in abertas}
+    mudou = [p for p in abertas if novos[p.id] != p.valor]
+    if not mudou and valor == e.valor:
+        raise ValueError("Nenhum valor mudou.")
+    for p in mudou:
+        if novos[p.id] <= p.pago or novos[p.id] <= 0:
+            raise ValueError(f"A parcela {p.numero} precisa ser maior que {brl(p.pago)}, que já foi recebido."
+                             if p.pago else "O valor da parcela precisa ser maior que zero.")
+    capital = sum(p.capital for p in abertas) + valor - e.valor
+    if capital < sum(p.pago_capital for p in abertas):
+        raise ValueError("O valor emprestado ficou menor do que a pessoa já devolveu.")
+    if capital > sum(novos[p.id] - p.pago_juros for p in abertas):
+        raise ValueError("Com esses valores você receberia menos do que emprestou. Se foi um desconto, use Perdoar.")
+    partes = _repartir_capital(abertas, novos, capital)
+    dif_total = sum(novos[p.id] - p.valor for p in abertas)
+    antes = _foto(con, emprestimo_id)
+    textos = []
+    if valor != e.valor:
+        antes["valor"] = e.valor
+        textos.append(f"emprestado de {brl(e.valor)} para {brl(valor)}")
+    if len(mudou) == 1:
+        p = mudou[0]
+        textos.append(f"parcela {p.numero}/{p.total_parcelas} de {brl(p.valor)} para {brl(novos[p.id])}")
+    elif mudou and len({p.valor for p in mudou}) == 1 and len({novos[p.id] for p in mudou}) == 1:
+        textos.append(f"{len(mudou)} parcelas de {brl(mudou[0].valor)} para {brl(novos[mudou[0].id])}")
+    elif mudou:
+        textos.append(f"{len(mudou)} parcelas, total de {brl(sum(p.valor for p in mudou))} para "
+                      f"{brl(sum(novos[p.id] for p in mudou))}")
+    with con:
+        con.executemany("UPDATE emprestimo_parcelas SET capital = ?, juros = ? WHERE id = ?",
+                        [(partes[p.id], novos[p.id] - partes[p.id], p.id) for p in abertas])
+        if valor != e.valor:
+            _gravar_valor(con, emprestimo_id, valor)
+        return _evento(con, emprestimo_id, "correcao", e.data, "Corrigiu: " + "; ".join(textos), antes,
+                       contratado=dif_total - (valor - e.valor), carteira=dif_total)
+
+
 def _com_renegociacoes(con: sqlite3.Connection, ids: list[int]) -> list[int]:
     """Os empréstimos pedidos + os que nasceram deles ou deram origem a eles numa renegociação."""
     todos = set(ids)
@@ -776,7 +876,8 @@ def resumo_mes(con: sqlite3.Connection, mes: str) -> ResumoMes:
     """O que aconteceu no mês, pela data de cada ação."""
     emps = {e.id: e for e in listar(con)}
     juros_novos = {r[0]: r[1] for r in con.execute(
-        "SELECT emprestimo_id, contratado FROM emprestimo_eventos WHERE tipo = 'criado'")}
+        "SELECT emprestimo_id, sum(contratado) FROM emprestimo_eventos WHERE tipo IN ('criado', 'correcao') "
+        "AND desfeito = 0 GROUP BY emprestimo_id")}
     r = ResumoMes([ItemMes(e.id, e.pessoa, e.codigo, e.data, f"juros contratados {brl(juros_novos.get(e.id, 0))}",
                            e.valor, juros_novos.get(e.id, 0)) for e in emprestimos_do_mes(con, mes)], [], [], [])
     for ev in con.execute("SELECT * FROM emprestimo_eventos WHERE desfeito = 0 AND substr(data, 1, 7) = ? "

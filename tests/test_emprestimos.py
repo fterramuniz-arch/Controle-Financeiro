@@ -251,3 +251,68 @@ def test_ligar_leva_a_renegociacao_junto(con, conta, bia):
     assert em.obter(con, velho).pessoa_id == adamo and em.obter(con, novo).forma == ""
     em.desfazer_ultimo(con, velho)
     assert em.deve_total(con, adamo) == 105000 and em.deve_total(con, bia) == 0
+
+
+def test_corrigir_valor_da_parcela(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500, conta)
+    p1, p2, p3 = em.parcelas(con, eid)
+    em.receber(con, p1.id, 37200, "2027-01-10", conta)
+    em.corrigir_valor(con, eid, {p2.id: 40000})                       # só uma
+    assert [p.valor for p in em.parcelas(con, eid)] == [37200, 40000, 37200]
+    # a diferença são juros, contados desde o dia do empréstimo; recebimentos e conta não mudam
+    assert em.juros_contratados(con, "2026-12") == 11600 + 2800
+    assert em.carteira(con) == 77200 == em.carteira_no_fim_do_mes(con, "2027-01")
+    assert em.resumo_mes(con, "2026-12").emprestados[0].juros == 14400
+    assert contas.saldo(con, conta) == 437200
+    em.corrigir_valor(con, eid, {p2.id: 38000, p3.id: 38000})         # todas em aberto
+    assert em.carteira(con) == 76000 and em.juros_contratados(con, "2026-12") == 13200
+    with pytest.raises(ValueError, match="fechada"):
+        em.corrigir_valor(con, eid, {p1.id: 38000})
+    with pytest.raises(ValueError, match="Nenhum valor"):
+        em.corrigir_valor(con, eid, {p2.id: 38000})
+    with pytest.raises(ValueError, match="Perdoar"):
+        em.corrigir_valor(con, eid, {p2.id: 1000, p3.id: 1000})
+    em.desfazer_ultimo(con, eid)
+    em.desfazer_ultimo(con, eid)
+    assert [p.valor for p in em.parcelas(con, eid)] == [37200] * 3
+    assert em.juros_contratados(con, "2026-12") == 11600 and em.carteira(con) == 74400
+    em.desfazer_ultimo(con, eid)                                      # o recebimento de antes continua desfazível
+    assert em.carteira(con) == 111600 and contas.saldo(con, conta) == 400000
+
+
+def test_corrigir_valor_emprestado(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500, conta)
+    nova = em.parcela_pela_regra(con, eid, 200000)
+    assert nova == em.calcular(200000, "2026-12-10", ["2027-01-10", "2027-02-10", "2027-03-10"], 500)[0].valor
+    ids = [p.id for p in em.parcelas(con, eid)]
+    em.corrigir_valor(con, eid, dict.fromkeys(ids, nova), 200000)
+    ps_ = em.parcelas(con, eid)
+    assert sum(p.capital for p in ps_) == 200000 and all(p.juros > 0 for p in ps_)
+    assert contas.saldo(con, conta) == 300000 and em.emprestado_no_mes(con, "2026-12") == 200000
+    assert em.juros_contratados(con, "2026-12") == nova * 3 - 200000
+    em.desfazer_ultimo(con, eid)
+    assert contas.saldo(con, conta) == 400000 and em.obter(con, eid).valor == 100000
+    em.corrigir_valor(con, eid, {ids[0]: 40000})
+    assert em.parcela_pela_regra(con, eid, 200000) is None            # parcela combinada: não recalcula sozinho
+    em.excluir(con, eid)                                              # corrigir não impede excluir
+    assert contas.saldo(con, conta) == 500000
+
+
+def test_corrigir_parcela_parcial_e_renegociada(con, conta, bia):
+    eid = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)
+    p = em.parcelas(con, eid)[0]
+    em.receber(con, p.id, 50000, "2027-01-10", conta)                 # 50 de juros + 450 de capital
+    with pytest.raises(ValueError, match="já foi recebido"):
+        em.corrigir_valor(con, eid, {p.id: 50000})
+    with pytest.raises(ValueError, match="já devolveu"):
+        em.corrigir_valor(con, eid, {p.id: 105000}, 40000)
+    em.corrigir_valor(con, eid, {p.id: 110000})
+    assert em.obter_parcela(con, p.id).saldo == 60000 and em.parcela_pela_regra(con, eid, 200000) is None
+    novo = em.renegociar(con, eid, "2027-01-10", ["2027-02-10"], 500)
+    q = em.parcelas(con, novo)[0]
+    with pytest.raises(ValueError, match="renegociação"):
+        em.corrigir_valor(con, novo, {}, 90000)
+    em.corrigir_valor(con, novo, {q.id: q.valor + 1000})
+    assert em.carteira(con) == q.valor + 1000 == em.carteira_no_fim_do_mes(con, "2027-01")
+    with pytest.raises(ValueError, match="Desfaça"):
+        em.desfazer_ultimo(con, eid)

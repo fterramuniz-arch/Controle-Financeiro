@@ -200,7 +200,7 @@ class TelaInvestimentos:
                                    on_click=lambda e: fe.abrir_trocar_pessoa(app, emp.pessoa_id, emp.id)),
                   ft.PopupMenuItem(content=ft.Text("Linha do tempo e desfazer"), icon=ft.Icons.HISTORY_ROUNDED,
                                    on_click=lambda e: fe.abrir_detalhe(app, emp.id))]
-        if not em.ultimo_evento(app.con, emp.id) and not emp.origem_id:
+        if not em.teve_acoes(app.con, emp.id) and not emp.origem_id:
             acoes.append(ft.PopupMenuItem(content=ft.Text("Excluir (lançado errado)"), icon=ft.Icons.DELETE_ROUNDED,
                                           on_click=lambda e: self.excluir(emp)))
         return ft.Container(ft.Row([
@@ -212,6 +212,8 @@ class TelaInvestimentos:
                 ft.Column([ft.Text(brl(devido), weight=ft.FontWeight.W_800, size=15, color=p.positivo),
                            ft.Text(f"juros {brl(pa.juros)}", size=11, color=p.texto_2)], spacing=0,
                           horizontal_alignment=ft.CrossAxisAlignment.END),
+                ft.IconButton(ft.Icons.EDIT_ROUNDED, icon_size=17, icon_color=p.texto_2, tooltip="Corrigir o valor",
+                              on_click=lambda e: fe.abrir_corrigir_valor(app, emp.id, pa.id), visible=pa.aberta),
                 ft.Container(t.pilula(sit, cor, tamanho=11), width=104, alignment=ft.Alignment.CENTER_RIGHT),
                 ft.Container(botao, width=92, alignment=ft.Alignment.CENTER),
                 ft.PopupMenuButton(icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2, items=acoes),
