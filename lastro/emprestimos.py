@@ -302,8 +302,9 @@ def eventos(con: sqlite3.Connection, emprestimo_id: int) -> list[sqlite3.Row]:
 
 
 def ultimo_evento(con: sqlite3.Connection, emprestimo_id: int) -> sqlite3.Row | None:
-    return con.execute("SELECT * FROM emprestimo_eventos WHERE emprestimo_id = ? AND desfeito = 0 AND tipo != 'criado' "
-                       "ORDER BY id DESC LIMIT 1", (emprestimo_id,)).fetchone()
+    # trocar a pessoa não conta: não mexe em valores e se corrige ligando de novo
+    return con.execute("SELECT * FROM emprestimo_eventos WHERE emprestimo_id = ? AND desfeito = 0 "
+                       "AND tipo NOT IN ('criado', 'pessoa') ORDER BY id DESC LIMIT 1", (emprestimo_id,)).fetchone()
 
 
 def _atualizar_situacao(con, emprestimo_id: int) -> None:
@@ -658,6 +659,48 @@ def editar(con: sqlite3.Connection, emprestimo_id: int, taxa_atraso: int, obs: s
         con.execute("UPDATE emprestimos SET taxa_atraso = ?, obs = ?, conta_id = ?, forma = ?, cheque_titular = ?, "
                     "cheque_banco = ? WHERE id = ?",
                     (taxa_atraso, obs.strip(), conta_id, forma, cheque_titular, cheque_banco, emprestimo_id))
+
+
+def _com_renegociacoes(con: sqlite3.Connection, ids: list[int]) -> list[int]:
+    """Os empréstimos pedidos + os que nasceram deles ou deram origem a eles numa renegociação."""
+    todos = set(ids)
+    while True:
+        marcas = ", ".join("?" * len(todos))
+        ligados = {r[0] for r in con.execute(
+            f"SELECT id FROM emprestimos WHERE origem_id IN ({marcas}) UNION "
+            f"SELECT origem_id FROM emprestimos WHERE origem_id IS NOT NULL AND id IN ({marcas})",
+            [*todos, *todos])}
+        if ligados <= todos:
+            return sorted(todos)
+        todos |= ligados
+
+
+def trocar_pessoa(con: sqlite3.Connection, ids: list[int], pessoa_id: int, titular: str = "") -> int:
+    """Liga os empréstimos à pessoa que está devendo (ex.: cheque da firma entregue pelo dono).
+    titular = nome no cheque, usado só nos empréstimos que ainda não têm a forma informada.
+    Valores, datas e saldos não mudam. Devolve quantos empréstimos mudaram de pessoa."""
+    if not ids:
+        raise ValueError("Marque pelo menos um empréstimo.")
+    novo, titular = _nome(con, pessoa_id), titular.strip()
+    n = 0
+    with con:
+        for e in [obter(con, i) for i in _com_renegociacoes(con, ids)]:
+            if e.pessoa_id == pessoa_id:
+                continue
+            con.execute("UPDATE emprestimos SET pessoa_id = ? WHERE id = ?", (pessoa_id, e.id))
+            if titular and not e.forma:
+                con.execute("UPDATE emprestimos SET forma = 'cheque', cheque_titular = ? WHERE id = ?",
+                            (titular, e.id))
+            # os lançamentos na conta levam o nome da pessoa na descrição
+            con.execute("UPDATE lancamentos SET descricao = replace(descricao, ?, ?) "
+                        "WHERE origem IN ('emprestimo', 'emprestimo_juros') AND origem_id IN "
+                        "(SELECT id FROM emprestimo_eventos WHERE emprestimo_id = ?)",
+                        (f"{e.codigo} · {e.pessoa}", f"{e.codigo} · {novo}", e.id))
+            _evento(con, e.id, "pessoa", hoje_iso(), f"Passou de {e.pessoa} para {novo}")
+            n += 1
+    if not n:
+        raise ValueError(f"Já está no nome de {novo}.")
+    return n
 
 
 # ---------------------------------------------------------------- números para telas, painel e patrimônio

@@ -229,3 +229,44 @@ def test_perdoar_so_uma_parcela(con, conta, bia):
     # sem parcela = o empréstimo inteiro
     em.perdoar(con, eid, "2027-01-11")
     assert em.carteira(con) == 0 and em.obter(con, eid).situacao == "perdoado"
+
+
+def test_ligar_cheque_a_outra_pessoa(con, conta):
+    firma, adamo = ps.criar_rapido(con, "Ardomaq"), ps.criar_rapido(con, "Adamo")
+    a = em.criar(con, firma, 100000, "2026-12-10", ["2027-01-10"], 500, conta)
+    b = em.criar(con, firma, 200000, "2026-12-11", ["2027-01-11"], 500, conta, forma="cheque", cheque_titular="Outro")
+    c = em.criar(con, firma, 300000, "2026-12-12", ["2027-01-12"], 500, conta, forma="promissoria")
+    em.receber(con, em.parcelas(con, a)[0].id, 50000, "2027-01-10", conta)
+    total, mes = em.carteira(con), em.resumo_mes(con, "2027-01")
+    saldo_conta = contas.saldo(con, conta)
+
+    assert em.trocar_pessoa(con, [a, b], adamo, " Ardomaq ") == 2
+    assert em.obter(con, a).forma_texto == "Cheque de Ardomaq"      # não tinha forma: ganha o nome do cheque
+    assert em.obter(con, b).cheque_titular == "Outro"               # já tinha: não muda
+    assert em.obter(con, c).pessoa == "Ardomaq"
+    assert em.deve_total(con, adamo) == 55000 + 210000 and em.deve_total(con, firma) == 315000
+    assert em.carteira(con) == total and len(em.resumo_mes(con, "2027-01").recebidos) == len(mes.recebidos)
+    assert contas.saldo(con, conta) == saldo_conta
+    descricoes = [r[0] for r in con.execute("SELECT descricao FROM lancamentos WHERE descricao LIKE ?",
+                                            (f"%{em.obter(con, a).codigo}%",))]
+    assert len(descricoes) >= 2 and all("Adamo" in d and "Ardomaq" not in d for d in descricoes)
+    assert em.eventos(con, a)[0]["descricao"] == "Passou de Ardomaq para Adamo"
+
+    # desfazer continua valendo para o recebimento, e a pessoa fica
+    assert "ecebeu" in em.desfazer_ultimo(con, a)
+    assert em.deve_total(con, adamo) == 105000 + 210000
+    em.excluir(con, b)                                              # trocar a pessoa não impede excluir
+    with pytest.raises(ValueError):
+        em.trocar_pessoa(con, [a], adamo)
+    with pytest.raises(ValueError):
+        em.trocar_pessoa(con, [], adamo)
+
+
+def test_ligar_leva_a_renegociacao_junto(con, conta, bia):
+    adamo = ps.criar_rapido(con, "Adamo")
+    velho = em.criar(con, bia, 100000, "2026-12-10", ["2027-01-10"], 500, conta)
+    novo = em.renegociar(con, velho, "2027-01-10", ["2027-02-10"], 500)
+    assert em.trocar_pessoa(con, [novo], adamo) == 2
+    assert em.obter(con, velho).pessoa_id == adamo and em.obter(con, novo).forma == ""
+    em.desfazer_ultimo(con, velho)
+    assert em.deve_total(con, adamo) == 105000 and em.deve_total(con, bia) == 0
