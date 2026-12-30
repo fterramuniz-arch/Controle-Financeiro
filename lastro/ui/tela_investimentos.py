@@ -7,6 +7,7 @@ from lastro.datas import br, hoje_iso, mes_atual, mes_extenso
 from lastro.dinheiro import brl
 from lastro.ui import formularios_emprestimo as fe
 from lastro.ui import tema as t
+from lastro.ui.janela_resumo import abrir_resumo
 from lastro.ui.tela_lancamentos import seletor_mes
 
 COR_SITUACAO = {"Paga": t.VERDE, "Antecipada": t.VERDE, "Atrasada": t.VERMELHO, "Vence hoje": t.AMARELO,
@@ -315,6 +316,7 @@ class TelaInvestimentos:
                                    ft.Text(f"{valor / total * 100:.0f}% da carteira · {qtd} empréstimo(s)", size=11.5,
                                            color=p.texto_2)], spacing=0,
                                   horizontal_alignment=ft.CrossAxisAlignment.END),
+                        t.botao_secundario(p, "Resumo", lambda ev, i=pid: abrir_resumo(app, i), "SEND_ROUNDED"),
                         ft.IconButton(ft.Icons.LINK_ROUNDED, icon_color=p.texto_2,
                                       tooltip="Ligar a outra pessoa (cheque no nome de um, quem deve é outro)",
                                       on_click=lambda ev, i=pid: fe.abrir_trocar_pessoa(app, i)),

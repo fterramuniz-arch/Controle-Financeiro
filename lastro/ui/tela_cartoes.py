@@ -11,6 +11,7 @@ from lastro.datas import MESES, br, hoje_iso, mes_atual, mes_extenso, somar_mese
 from lastro.dinheiro import brl
 from lastro.ui import formularios_cartao as fc
 from lastro.ui import tema as t
+from lastro.ui.janela_resumo import abrir_resumo
 from lastro.ui.analise_cartao import AbaAnaliseCartao
 from lastro.ui.tela_lancamentos import seletor_mes
 
@@ -279,7 +280,11 @@ class TelaCartoes:
                 ft.Row([ft.Row([ft.Container(ft.Text(nome[:1].upper(), color="#ffffff", weight=ft.FontWeight.W_800),
                                              width=38, height=38, border_radius=999, bgcolor="#8b5cf6",
                                              alignment=ft.Alignment.CENTER),
-                                ft.Text(nome, size=16, weight=ft.FontWeight.W_800, color=p.texto)], spacing=10),
+                                ft.Text(nome, size=16, weight=ft.FontWeight.W_800, color=p.texto, expand=True,
+                                        max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)], spacing=10, expand=True),
+                        ft.IconButton(ft.Icons.SEND_ROUNDED, icon_color=t.VERDE, icon_size=20,
+                                      tooltip="Resumo de tudo para o WhatsApp",
+                                      on_click=lambda e, pe=pe: abrir_resumo(app, pe.id)),
                         ft.PopupMenuButton(icon=ft.Icons.MORE_HORIZ_ROUNDED, icon_color=p.texto_2, items=[
                             ft.PopupMenuItem(content=ft.Text("Editar"), icon=ft.Icons.EDIT_ROUNDED,
                                              on_click=lambda e, pe=pe: fc.abrir_pessoa(app, pe)),
@@ -341,7 +346,9 @@ class TelaCartoes:
                                           on_click=lambda ev: self.abrir_pessoa(None)),
                             ft.Text(f"Extrato de {nome} · {mes_extenso(cls.mes).lower()}", size=18,
                                     weight=ft.FontWeight.W_800, color=p.texto)], spacing=4),
-                    ft.Row([t.botao_secundario(p, "Copiar para WhatsApp", lambda ev: self.copiar(pessoa_id),
+                    ft.Row([t.botao_secundario(p, "Resumo de tudo", lambda ev: abrir_resumo(app, pessoa_id),
+                                               "SEND_ROUNDED"),
+                            t.botao_secundario(p, "Copiar este mês", lambda ev: self.copiar(pessoa_id),
                                                "CONTENT_COPY_ROUNDED"),
                             t.botao_primario("Recebi", lambda ev: fc.abrir_movimento_pessoa(app, pessoa_id, "receber"),
                                              "CALL_RECEIVED_ROUNDED", cor=t.VERDE)], spacing=8)],
