@@ -212,9 +212,17 @@ def extrato(con: sqlite3.Connection, pessoa_id: int, mes: str) -> Extrato:
 
 def a_vencer(con: sqlite3.Connection, pessoa_id: int, a_partir: str | None = None) -> int:
     """Parcelas da pessoa que ainda vão vencer depois do mês informado."""
-    mes = somar_meses(a_partir or mes_atual(), 1)
-    return sum(l.valor for l in _linhas(con, pessoa_id, mes, somar_meses(mes, 120)) if l.tipo == "compra"
-               and l.rotulo != "Fixo")
+    return sum(v for _, v in a_vencer_por_mes(con, pessoa_id, a_partir or mes_atual()))
+
+
+def a_vencer_por_mes(con: sqlite3.Connection, pessoa_id: int, depois_de: str) -> list[tuple[str, int]]:
+    """(mês, total das parcelas) de cada mês depois do informado; assinaturas não entram."""
+    mes = somar_meses(depois_de, 1)
+    tot: dict[str, int] = {}
+    for l in _linhas(con, pessoa_id, mes, somar_meses(mes, 120)):
+        if l.tipo == "compra" and l.rotulo != "Fixo":
+            tot[mes_de(l.data)] = tot.get(mes_de(l.data), 0) + l.valor
+    return sorted((m, v) for m, v in tot.items() if v)
 
 
 def projecao(con: sqlite3.Connection, pessoa_id: int, meses: int = 6) -> list[tuple[str, int, int]]:
